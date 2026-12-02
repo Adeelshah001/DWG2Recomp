@@ -4,7 +4,7 @@
 <p align="center">
   <img src="assets/logo.png" alt="Dynasty Warriors: Gundam 2" width="700">
 </p>
-<p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <strong>Deutsch</strong> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <strong>Deutsch</strong> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a></p>
 <p align="center">Eine Rekompilierung von Dynasty Warriors: Gundam 2 für Windows-PCs.</p>
 <p align="center"><a href="https://github.com/Adeelshah001/DWG2Recomp/releases/latest"><strong>Neueste Version herunterladen</strong></a></p>
 <p align="center"><a href="https://ko-fi.com/adeelshah"><img src="kofi-banner.png" alt="Unterstütze mich auf Ko-fi" width="300"></a></p>
