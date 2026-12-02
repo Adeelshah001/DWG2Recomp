@@ -1,0 +1,154 @@
+project_name = "dwg2"
+file_path = "input/default.xex"
+out_directory_path = "generated"
+
+# Original Japan (NTSC-J) release only. Function-boundary metadata; no game content.
+generate_exception_handlers = true
+
+[functions]
+# Tail helper + Loran predicate + unsplit .rdata vtable/thunk targets.
+"8235B610" = { size = 40 }
+"82179270" = { size = 72 }
+"821792B8" = { size = 24 }
+"8228B020" = { size = 16 }
+"8228B030" = { size = 4 }
+"822E55C8" = { size = 16 }
+"822E55D8" = { size = 20 }
+"822FC888" = { size = 56 }
+"822FC8C0" = { size = 140 }
+"822FE218" = { size = 56 }
+"822FE250" = { size = 216 }
+"822FF750" = { size = 56 }
+"822FF788" = { size = 64 }
+"822FF7C8" = { size = 60 }
+"82300380" = { size = 48 }
+"823003B0" = { size = 52 }
+"82300458" = { size = 48 }
+"82300488" = { size = 52 }
+"823004F8" = { size = 56 }
+"82300530" = { size = 64 }
+"82300570" = { size = 32 }
+"82308460" = { size = 24 }
+"82308478" = { size = 24 }
+"82308490" = { size = 24 }
+"823084A8" = { size = 24 }
+"823084C0" = { size = 52 }
+"8230A470" = { size = 24 }
+"8230A488" = { size = 24 }
+"8230A4A0" = { size = 24 }
+"8230A4B8" = { size = 172 }
+"8230A648" = { size = 80 }
+"8230A698" = { size = 80 }
+"8230A6E8" = { size = 152 }
+"8230E2F0" = { size = 48 }
+"8230E320" = { size = 172 }
+"82340DA0" = { size = 8 }
+"82340DA8" = { size = 8 }
+"82344258" = { size = 8 }
+"82344260" = { size = 8 }
+"82344268" = { size = 8 }
+"82344270" = { size = 8 }
+"82344278" = { size = 8 }
+"82344280" = { size = 8 }
+"82348950" = { size = 8 }
+"82348958" = { size = 8 }
+"82348960" = { size = 8 }
+"82348968" = { size = 8 }
+"82348970" = { size = 8 }
+"82348978" = { size = 212 }
+"8234AFE8" = { size = 8 }
+"8234AFF0" = { size = 8 }
+"8234AFF8" = { size = 8 }
+"8234B000" = { size = 8 }
+"8234B008" = { size = 8 }
+"8234B010" = { size = 8 }
+"8234B018" = { size = 232 }
+"8234C6D0" = { size = 8 }
+"8234C6D8" = { size = 8 }
+"8234F5C0" = { size = 8 }
+"8234F5C8" = { size = 140 }
+"8234FA20" = { size = 8 }
+"8234FA28" = { size = 96 }
+"8235EC00" = { size = 16 }
+"8235EC10" = { size = 8 }
+"8239AF28" = { size = 24 }
+"8239AF40" = { size = 20 }
+"8239AFE8" = { size = 24 }
+"8239B000" = { size = 24 }
+"8239B018" = { size = 24 }
+"823A7F68" = { size = 16 }
+"823A7F78" = { size = 20 }
+"823BE998" = { size = 16 }
+"823BE9A8" = { size = 16 }
+"823D1498" = { size = 8 }
+"823D14A0" = { size = 8 }
+"823D2390" = { size = 16 }
+"823D23A0" = { size = 16 }
+"823D23B0" = { size = 36 }
+"823DB980" = { size = 16 }
+"823DB990" = { size = 8 }
+"823DB9A0" = { size = 8 }
+"823DB9A8" = { size = 8 }
+"823F91F0" = { size = 24 }
+"823F9208" = { size = 24 }
+"823F9220" = { size = 24 }
+"823F9238" = { size = 24 }
+"823F9250" = { size = 24 }
+"823F9268" = { size = 24 }
+"823F9280" = { size = 24 }
+"823F9298" = { size = 24 }
+"823F92B0" = { size = 144 }
+"82408210" = { size = 8 }
+"82408218" = { size = 8 }
+"82410680" = { size = 24 }
+"82410698" = { size = 8 }
+"8241AE3C" = { size = 20 }
+"8241AE50" = { size = 20 }
+"8241AE64" = { size = 20 }
+"8241AE78" = { size = 20 }
+"824C3D00" = { size = 24 }
+"824C3D18" = { size = 8 }
+"824C3D20" = { size = 24 }
+"824C3D38" = { size = 8 }
+"824C6000" = { size = 24 }
+"824C6018" = { size = 8 }
+"824C6020" = { size = 24 }
+"824C6038" = { size = 8 }
+"824C6198" = { size = 32 }
+"824C61B8" = { size = 32 }
+"824C61D8" = { size = 32 }
+"824C61F8" = { size = 32 }
+"824C6218" = { size = 32 }
+"824C6238" = { size = 32 }
+"824C6258" = { size = 32 }
+"824C6278" = { size = 32 }
+"824C6298" = { size = 32 }
+"824C62B8" = { size = 32 }
+"824C62D8" = { size = 32 }
+"824CD310" = { size = 24 }
+"824CD328" = { size = 8 }
+"8222D3B0" = { size = 16 }
+"8227B728" = { size = 16 }
+"822CA328" = { size = 112 }
+"823447D0" = { size = 12 }
+"8234CEE8" = { size = 20 }
+"823506E0" = { size = 44 }
+"8238B318" = { size = 24 }
+"8238B330" = { size = 24 }
+"8238B348" = { size = 24 }
+"8241AE28" = { size = 20 }
+
+[[switch_tables]]
+address = 0x8212803C
+register = 11
+labels = [0x82128064,0x8212807C,0x82128064,0x82128094,0x821280AC,0x8212807C,0x821280C4,0x821280F4,0x82128118]
+
+[[switch_tables]]
+address = 0x8225C2C8
+register = 11
+labels = [0x8225C2E0,0x8225C300,0x8225C334,0x8225C300,0x8225C2E0]
+
+[[switch_tables]]
+address = 0x8230659C
+register = 8
+labels = [0x823065A0,0x82306670,0x82306740,0x823067C0,0x82306840,0x82306898,0x823068F0,0x82306928,0x823069A8]

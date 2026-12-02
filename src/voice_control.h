@@ -15,6 +15,15 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef _WINDOWS_
+extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableW(
+    const wchar_t* lpName, wchar_t* lpBuffer, unsigned long nSize);
+#endif
+#else
+#include <cstdlib>
+#endif
+
 namespace dwg2::voice {
 
 inline constexpr int kEnglish = 0;
@@ -27,6 +36,8 @@ inline std::atomic<int> active_language{kEnglish};
 inline std::atomic<int> active_fmv_language{kEnglish};
 inline std::atomic<bool> alt_voice_available{false};
 inline std::atomic<bool> alt_fmv_extracted{false};
+inline std::atomic<bool> jp_game_available{false};
+inline std::atomic<bool> en_game_available{true};
 inline std::mutex path_mutex;
 inline std::filesystem::path jp_audio_root;
 inline std::filesystem::path alt_voice_iso_path;
@@ -339,6 +350,110 @@ inline std::filesystem::path AltRegionDir(const std::filesystem::path& app_root,
   return app_root / (target_region == kJapanese ? "jp-audio" : "en-audio");
 }
 
+inline std::filesystem::path DualSlotDir(const std::filesystem::path& app_root, int target_region) {
+  if (app_root.empty()) {
+    return {};
+  }
+  return app_root / (target_region == kJapanese ? "game-data-jp" : "game-data");
+}
+
+inline std::filesystem::path EnvGameDataRoot() {
+#ifdef _WIN32
+  wchar_t buf[32768]{};
+  const unsigned long n = GetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", buf, 32768);
+  if (n > 0 && n < 32768) {
+    return std::filesystem::path(buf);
+  }
+#else
+  if (const char* v = std::getenv("DWG2_GAME_DATA_ROOT"); v && v[0] != '\0') {
+    return std::filesystem::path(v);
+  }
+#endif
+  return {};
+}
+
+inline bool DetectDataDirRegion(const std::filesystem::path& data_dir, int& out_region) {
+  std::error_code ec;
+  const auto ans_path = data_dir / "LINKDATA.ANS";
+  if (std::filesystem::is_regular_file(ans_path, ec) && !ec) {
+    const uint64_t sz = std::filesystem::file_size(ans_path, ec);
+    if (!ec) {
+      std::ifstream in(ans_path, std::ios::binary);
+      uint32_t tag = 0;
+      if (in && ValidateLinkdataAnsStream(in, 0ULL, sz, &tag)) {
+        if (tag == kJpSlot56Tag) {
+          out_region = kJapanese;
+          return true;
+        }
+        if (tag == kEnSlot56Tag) {
+          out_region = kEnglish;
+          return true;
+        }
+      }
+    }
+  }
+  const auto bns_path = data_dir / "LINKDATA.BNS";
+  if (std::filesystem::is_regular_file(bns_path, ec) && !ec) {
+    std::ifstream in(bns_path, std::ios::binary);
+    std::array<uint8_t, 16> hdr{};
+    if (in && in.read(reinterpret_cast<char*>(hdr.data()), 16)) {
+      if (ReadBe32(&hdr[0]) == kAnsMagic && ReadBe32(&hdr[8]) == kAnsAlign &&
+          ReadBe32(&hdr[12]) == 0u) {
+        const uint32_t count = ReadBe32(&hdr[4]);
+        if (count == kJpBnsCount) {
+          out_region = kJapanese;
+          return true;
+        }
+        if (count > 1249u) {
+          out_region = kEnglish;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+inline bool DirHasWmvMovies(const std::filesystem::path& movie_dir) {
+  std::error_code ec;
+  if (!std::filesystem::is_directory(movie_dir, ec) || ec) {
+    return false;
+  }
+  std::filesystem::directory_iterator it(
+      movie_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+  if (ec) {
+    return false;
+  }
+  for (const auto& entry : it) {
+    std::error_code entry_ec;
+    if (entry.is_regular_file(entry_ec) && !entry_ec &&
+        EndsWithIgnoreCase(entry.path().filename().string(), ".wmv") &&
+        entry.file_size(entry_ec) > 0 && !entry_ec) {
+      return true;
+    }
+  }
+  return false;
+}
+
+inline std::filesystem::path DetectMoviesRoot(const std::filesystem::path& app_root,
+                                              int target_region) {
+  if (app_root.empty() || (target_region != kEnglish && target_region != kJapanese)) {
+    return {};
+  }
+  const auto alt_dir = AltRegionDir(app_root, target_region);
+  if (!alt_dir.empty() && DirHasWmvMovies(alt_dir / "Res" / "Movie")) {
+    return alt_dir;
+  }
+  const auto slot_dir = DualSlotDir(app_root, target_region);
+  if (!slot_dir.empty() && DirHasWmvMovies(slot_dir / "Res" / "Movie")) {
+    int slot_region = -1;
+    if (!DetectDataDirRegion(slot_dir / "data", slot_region) || slot_region == target_region) {
+      return slot_dir;
+    }
+  }
+  return {};
+}
+
 }  // namespace detail
 
 inline bool ValidateJpLinkdataAns(const std::filesystem::path& ans_path) {
@@ -354,37 +469,37 @@ inline bool ValidateJpLinkdataAns(const std::filesystem::path& ans_path) {
   return in && detail::ValidateLinkdataAnsStream(in, 0ULL, file_size, nullptr);
 }
 
-inline int DetectBaseRegion(const std::filesystem::path& app_root) {
-  if (app_root.empty()) {
-    return kEnglish;
-  }
-  const auto data_dir = app_root / "game-data" / "data";
-  const auto ans_path = data_dir / "LINKDATA.ANS";
+inline bool ValidateRegionLinkdataAns(const std::filesystem::path& ans_path, int expected_region,
+                                      bool allow_untagged = false) {
   std::error_code ec;
-  if (std::filesystem::is_regular_file(ans_path, ec) && !ec) {
-    const uint64_t sz = std::filesystem::file_size(ans_path, ec);
-    if (!ec) {
-      std::ifstream in(ans_path, std::ios::binary);
-      uint32_t tag = 0;
-      if (in && detail::ValidateLinkdataAnsStream(in, 0ULL, sz, &tag)) {
-        if (tag == detail::kJpSlot56Tag) {
-          return kJapanese;
-        }
-        if (tag == detail::kEnSlot56Tag) {
-          return kEnglish;
-        }
-      }
+  if (ans_path.empty() || !std::filesystem::is_regular_file(ans_path, ec) || ec) {
+    return false;
+  }
+  const uint64_t file_size = std::filesystem::file_size(ans_path, ec);
+  if (ec || file_size < 8192ULL) {
+    return false;
+  }
+  std::ifstream in(ans_path, std::ios::binary);
+  uint32_t tag = 0;
+  if (!in || !detail::ValidateLinkdataAnsStream(in, 0ULL, file_size, &tag)) {
+    return false;
+  }
+  const uint32_t expected_tag =
+      (expected_region == kJapanese) ? detail::kJpSlot56Tag : detail::kEnSlot56Tag;
+  return tag == expected_tag || (allow_untagged && tag == 0u);
+}
+
+inline int DetectBaseRegion(const std::filesystem::path& app_root) {
+  int region = kEnglish;
+  if (const auto env_root = detail::EnvGameDataRoot(); !env_root.empty()) {
+    if (detail::DetectDataDirRegion(env_root / "data", region)) {
+      return region;
     }
   }
-  const auto bns_path = data_dir / "LINKDATA.BNS";
-  if (std::filesystem::is_regular_file(bns_path, ec) && !ec) {
-    std::ifstream in(bns_path, std::ios::binary);
-    std::array<uint8_t, 16> hdr{};
-    if (in && in.read(reinterpret_cast<char*>(hdr.data()), 16)) {
-      if (detail::ReadBe32(&hdr[0]) == detail::kAnsMagic &&
-          detail::ReadBe32(&hdr[8]) == detail::kAnsAlign && detail::ReadBe32(&hdr[12]) == 0u &&
-          detail::ReadBe32(&hdr[4]) == detail::kJpBnsCount) {
-        return kJapanese;
+  if (!app_root.empty()) {
+    for (const auto& slot : {app_root / "game-data", app_root / "game-data-jp"}) {
+      if (detail::DetectDataDirRegion(slot / "data", region)) {
+        return region;
       }
     }
   }
@@ -444,40 +559,50 @@ inline std::filesystem::path FindRegionIso(const std::filesystem::path& app_root
   return {};
 }
 
-inline std::filesystem::path DetectJpAudioRoot(const std::filesystem::path& app_root) {
-  if (app_root.empty()) {
+inline std::filesystem::path DetectAltVoiceRoot(const std::filesystem::path& app_root,
+                                                 int target_region) {
+  if (app_root.empty() || (target_region != kEnglish && target_region != kJapanese)) {
     return {};
   }
-  auto candidate = app_root / "jp-audio";
-  if (ValidateJpLinkdataAns(candidate / "data" / "LINKDATA.ANS")) {
-    return candidate;
+  const auto alt_dir = detail::AltRegionDir(app_root, target_region);
+  if (!alt_dir.empty() &&
+      ValidateRegionLinkdataAns(alt_dir / "data" / "LINKDATA.ANS", target_region, true)) {
+    return alt_dir;
+  }
+  const auto slot_dir = detail::DualSlotDir(app_root, target_region);
+  if (!slot_dir.empty() &&
+      ValidateRegionLinkdataAns(slot_dir / "data" / "LINKDATA.ANS", target_region, false)) {
+    return slot_dir;
   }
   return {};
 }
 
+inline std::filesystem::path DetectJpAudioRoot(const std::filesystem::path& app_root) {
+  return DetectAltVoiceRoot(app_root, kJapanese);
+}
+
 inline bool HasExtractedMovies(const std::filesystem::path& app_root, int target_region) {
-  if (app_root.empty() || (target_region != kEnglish && target_region != kJapanese)) {
-    return false;
-  }
-  const auto movie_dir = detail::AltRegionDir(app_root, target_region) / "Res" / "Movie";
+  return !detail::DetectMoviesRoot(app_root, target_region).empty();
+}
+
+inline bool JpGameAvailable(const std::filesystem::path& app_root,
+                            const std::filesystem::path& configured_jp_iso = {}) {
   std::error_code ec;
-  if (!std::filesystem::is_directory(movie_dir, ec) || ec) {
-    return false;
+  if (!app_root.empty() &&
+      std::filesystem::is_regular_file(app_root / "game-data-jp" / "default.xex", ec) && !ec) {
+    return true;
   }
-  std::filesystem::directory_iterator it(
-      movie_dir, std::filesystem::directory_options::skip_permission_denied, ec);
-  if (ec) {
-    return false;
+  return !FindRegionIso(app_root, kJapanese, configured_jp_iso).empty();
+}
+
+inline bool EnGameAvailable(const std::filesystem::path& app_root,
+                            const std::filesystem::path& configured_usa_iso = {}) {
+  std::error_code ec;
+  if (!app_root.empty() &&
+      std::filesystem::is_regular_file(app_root / "game-data" / "default.xex", ec) && !ec) {
+    return true;
   }
-  for (const auto& entry : it) {
-    std::error_code entry_ec;
-    if (entry.is_regular_file(entry_ec) && !entry_ec &&
-        detail::EndsWithIgnoreCase(entry.path().filename().string(), ".wmv") &&
-        entry.file_size(entry_ec) > 0 && !entry_ec) {
-      return true;
-    }
-  }
-  return false;
+  return !FindRegionIso(app_root, kEnglish, configured_usa_iso).empty();
 }
 
 using ExtractProgressFn = std::function<void(uint64_t bytes_done, uint64_t bytes_total,
@@ -660,14 +785,7 @@ inline void Configure(int configured_voice, const std::filesystem::path& app_roo
 
   std::filesystem::path extracted_voice_root;
   if (found_iso.empty()) {
-    if (alt == kJapanese) {
-      extracted_voice_root = DetectJpAudioRoot(app_root);
-    } else if (!app_root.empty()) {
-      const auto en_candidate = app_root / "en-audio";
-      if (ValidateJpLinkdataAns(en_candidate / "data" / "LINKDATA.ANS")) {
-        extracted_voice_root = en_candidate;
-      }
-    }
+    extracted_voice_root = DetectAltVoiceRoot(app_root, alt);
   }
 
   const bool voice_avail = !found_iso.empty() || !extracted_voice_root.empty();
@@ -675,11 +793,25 @@ inline void Configure(int configured_voice, const std::filesystem::path& app_roo
       (configured_voice == kEnglish || configured_voice == kJapanese) ? configured_voice : base;
   const int eff_voice = (req_voice != base && voice_avail) ? req_voice : base;
 
-  const bool fmv_extracted = HasExtractedMovies(app_root, alt);
+  const auto existing_movies_root = detail::DetectMoviesRoot(app_root, alt);
+  const bool fmv_extracted = !existing_movies_root.empty();
   const int req_fmv =
       (configured_fmv == kEnglish || configured_fmv == kJapanese) ? configured_fmv : base;
   const int eff_fmv = (req_fmv != base && fmv_extracted) ? req_fmv : base;
-  const auto movies_root = detail::AltRegionDir(app_root, alt);
+  const auto movies_root =
+      fmv_extracted ? existing_movies_root : detail::AltRegionDir(app_root, alt);
+
+  std::error_code ec;
+  const bool has_jp_slot =
+      !app_root.empty() &&
+      std::filesystem::is_regular_file(app_root / "game-data-jp" / "default.xex", ec) && !ec;
+  const bool has_en_slot =
+      !app_root.empty() &&
+      std::filesystem::is_regular_file(app_root / "game-data" / "default.xex", ec) && !ec;
+  const bool jp_game = (base == kJapanese) || has_jp_slot ||
+                       (alt == kJapanese && !found_iso.empty());
+  const bool en_game = (base == kEnglish) || has_en_slot ||
+                       (alt == kEnglish && !found_iso.empty());
 
   {
     std::lock_guard<std::mutex> lock(path_mutex);
@@ -695,6 +827,8 @@ inline void Configure(int configured_voice, const std::filesystem::path& app_roo
   active_language.store(eff_voice, std::memory_order_release);
   alt_fmv_extracted.store(fmv_extracted, std::memory_order_release);
   active_fmv_language.store(eff_fmv, std::memory_order_release);
+  jp_game_available.store(jp_game, std::memory_order_release);
+  en_game_available.store(en_game, std::memory_order_release);
 }
 
 inline int BaseRegion() {
@@ -717,9 +851,21 @@ inline bool JpAvailable() {
   return AltVoiceAvailable();
 }
 
-inline std::filesystem::path JpAudioRoot() {
+inline bool JpGameAvailable() {
+  return jp_game_available.load(std::memory_order_acquire);
+}
+
+inline bool EnGameAvailable() {
+  return en_game_available.load(std::memory_order_acquire);
+}
+
+inline std::filesystem::path AltVoiceRoot() {
   std::lock_guard<std::mutex> lock(path_mutex);
   return jp_audio_root;
+}
+
+inline std::filesystem::path JpAudioRoot() {
+  return AltVoiceRoot();
 }
 
 inline std::filesystem::path AltVoiceIsoPath() {

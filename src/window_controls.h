@@ -2,10 +2,14 @@
 #pragma once
 #ifdef _WIN32
 #include <windows.h>
-#include <commctrl.h>
-#include <fstream>
 #include <filesystem>
 #include <map>
+#include "recomp_menu_l10n.h"
+#include "voice_control.h"
+#include "player_settings.h"
+#ifndef DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY
+#include <commctrl.h>
+#include <fstream>
 #include <thread>
 #include <rex/ui/window_sdl.h>
 #include "prompt_control.h"
@@ -14,11 +18,8 @@ extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
   return dwg2::prompts::Effective();
 }
 #include "input_ui.h"
-#include "recomp_menu_l10n.h"
 #include "recomp_menu_state.h"
-#include "voice_control.h"
 #include "build_version.h"
-#include "player_settings.h"
 #include "display_preferences.h"
 #include "resolution_control.h"
 #include "camera_control.h"
@@ -30,11 +31,16 @@ extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
 #include <rex/cvar.h>
 REXCVAR_DECLARE(bool,dwg2_host_vsync);
 REXCVAR_DECLARE(int32_t,dwg2_present_fps);
+#endif
 
 namespace dwg2::controls {
+inline std::atomic<int> active_language{dwg2::recomp_menu::kLangEnglish};
+inline const std::filesystem::path& SettingsPath() {
+  return dwg2::settings::Path();
+}
+#ifndef DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY
 inline std::atomic<HWND> graphics_window{nullptr};
 inline std::atomic<int> graphics_scale{1},graphics_fullscreen{0},graphics_pending{0};
-inline std::atomic<int> active_language{dwg2::recomp_menu::kLangEnglish};
 extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==0)return graphics_scale.load();
   if(key==1)return dwg2::camera::percent.load();
@@ -49,6 +55,9 @@ extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==10)return dwg2::voice::JpAvailable()?1:0;
   if(key==11)return dwg2::voice::ActiveFmvLanguage();
   if(key==12)return dwg2::voice::AltFmvExtracted()?1:0;
+  if(key==13)return dwg2::voice::BaseRegion();
+  if(key==14)return dwg2::voice::JpGameAvailable()?1:0;
+  if(key==15)return dwg2::voice::EnGameAvailable()?1:0;
   return -1;
 }
 constexpr UINT kScale1 = 41011, kScale3 = 41013;
@@ -124,9 +133,6 @@ inline void PollUpdatePrompt(State* state) {
   }SDL_free(ids);}
   if(!state->update_armed){if(!yes&&!no){if(++state->update_released>=7)state->update_armed=true;}else state->update_released=0;return;}
   if(no||yes){PostMessageW(prompt,0x8319,no?2:1,0);state->update_armed=false;state->update_released=0;}
-}
-inline const std::filesystem::path& SettingsPath() {
-  return dwg2::settings::Path();
 }
 inline void Sync(rex::ui::WindowSDL* owner) {
   graphics_fullscreen.store(owner->IsFullscreen()?1:0);
@@ -216,6 +222,7 @@ inline void RequestResolutionScale(HWND hwnd,State* s,int scale) {
   dwg2::resolution::requested.store(scale);
   SetTimer(hwnd, kResolutionTimer, 50, nullptr);
 }
+#endif
 inline std::string RequestRestart(HWND hwnd, int lang = dwg2::recomp_menu::kLangEnglish) {
   const auto& t = dwg2::recomp_menu::l10n::Get(lang);
   wchar_t name[128]{};
@@ -232,11 +239,18 @@ inline std::string RequestRestart(HWND hwnd, int lang = dwg2::recomp_menu::kLang
   }
   return {};
 }
-inline std::string ApplyLanguageAndRestart(HWND hwnd, int lang) {
+inline std::string ApplyLanguageAndRestart(
+    HWND hwnd, int lang, const std::filesystem::path& settings_path = SettingsPath()) {
   const int cur_lang = active_language.load();
   const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
   const int target = dwg2::recomp_menu::NormalizeLanguage(lang);
-  if(!dwg2::settings::Update(SettingsPath(),{{"general/language",std::to_string(target)}})) {
+  std::map<std::string, std::string> updates{{"general/language", std::to_string(target)}};
+  if(dwg2::voice::BaseRegion() == dwg2::voice::kEnglish &&
+     target == dwg2::recomp_menu::kLangJapanese) {
+    updates["general/voice_language"] = std::to_string(dwg2::voice::kJapanese);
+    updates["general/fmv_language"] = std::to_string(dwg2::voice::kFmvAuto);
+  }
+  if(!dwg2::settings::Update(settings_path, updates)) {
     return t.toast_save_language_err;
   }
   const auto err = RequestRestart(hwnd,cur_lang);
@@ -245,6 +259,7 @@ inline std::string ApplyLanguageAndRestart(HWND hwnd, int lang) {
   }
   return {};
 }
+#ifndef DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY
 inline std::filesystem::path Utf8Path(const std::string& utf8) {
   if(utf8.empty())return {};
   const int wlen=MultiByteToWideChar(CP_UTF8,0,utf8.data(),int(utf8.size()),nullptr,0);
@@ -414,6 +429,8 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.fmv_language=[]{return dwg2::voice::ActiveFmvLanguage();};
   act.alt_fmv_extracted=[]{return dwg2::voice::AltFmvExtracted();};
   act.language=[]{return active_language.load();};
+  act.jp_game_available=[]{return dwg2::voice::JpGameAvailable();};
+  act.en_game_available=[]{return dwg2::voice::EnGameAvailable();};
   act.version_text=[s]{return s->cached_version;};
   return act;
 }
@@ -675,6 +692,8 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
    dwg2::recomp_menu::SetAudioState(dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),
                                     dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),
                                     dwg2::voice::AltFmvExtracted());
+   dwg2::recomp_menu::SetGameAvailability(dwg2::voice::JpGameAvailable(),
+                                          dwg2::voice::EnGameAvailable());
    if(voice_lang>=0&&voice_lang!=dwg2::voice::BaseRegion()&&!dwg2::voice::AltVoiceAvailable()) {
      REXLOG_WARN("DWG2 voice language: alternate voice ({}) requested in settings.ini, but no valid alternate ISO or LINKDATA.ANS was found; falling back to base region {}",voice_lang,dwg2::voice::BaseRegion());
    }}
@@ -683,5 +702,6 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
   if(!dwg2::input::Load())MessageBoxW(hwnd,L"settings.ini could not be read. Default mappings are active; the file is preserved until you save new mappings.",L"Controls",MB_ICONWARNING);
   REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
 }
+#endif
 }  // namespace dwg2::controls
 #endif

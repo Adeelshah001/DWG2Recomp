@@ -121,7 +121,6 @@ class RecompMenuRenderer {
                            0.0f, 0.0f, color};
       batches_.back().count += 3;
     };
-    const auto& font = pack_.textures[dwg2::ui_assets::kTexFont];
     auto text = [&](Box box, std::string_view value, float preferred, uint32_t color, Align align) {
       if (value.empty()) return;
       float advance = 0;
@@ -134,12 +133,13 @@ class RecompMenuRenderer {
       for (size_t i = 0; i < value.size();) {
         const uint32_t cp = dwg2::ui_assets::NextUtf8Codepoint(value, i);
         const auto& g = pack_.GlyphForCodepoint(cp);
-        if (cp != ' ' && g.valid) {
+        if (cp != ' ' && cp != 0x3000u && g.valid) {
+          const auto& tex = pack_.textures[g.tex_id];
           const float glyph_width = float(g.max_x - g.min_x + 1) * place.scale;
-          quad(dwg2::ui_assets::kTexFont,
+          quad(int(g.tex_id),
                {x, place.y, x + glyph_width, place.y + 28 * place.scale},
-               float(g.cell_x + g.min_x) / font.width, float(g.cell_y) / font.height,
-               float(g.cell_x + g.max_x + 1) / font.width, float(g.cell_y + 28) / font.height,
+               float(g.cell_x + g.min_x) / tex.width, float(g.cell_y) / tex.height,
+               float(g.cell_x + g.max_x + 1) / tex.width, float(g.cell_y + 28) / tex.height,
                color);
         }
         x += g.advance * place.scale;
@@ -304,7 +304,8 @@ class RecompMenuRenderer {
     const D3D12_CPU_DESCRIPTOR_HANDLE cpu_base = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     const D3D12_RANGE read_none{0, 0};
 
-    for (int t : {dwg2::ui_assets::kTexFont, dwg2::ui_assets::kTexWhite}) {
+    for (int t : {dwg2::ui_assets::kTexFont, dwg2::ui_assets::kTexFontJis0,
+                 dwg2::ui_assets::kTexFontJis1, dwg2::ui_assets::kTexWhite}) {
       auto& img = pack_.textures[t];
       if (img.width == 0 || img.height == 0 || img.rgba.size() < size_t(img.width) * img.height * 4u) {
         img = {4, 4, std::vector<uint8_t>(64, 255)};

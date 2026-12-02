@@ -13,6 +13,12 @@ using System.Web.Script.Serialization;
 internal static class PortableBuild {
     internal sealed class Item { public string path { get; set; } public string sha256 { get; set; } }
     internal sealed class RuntimeItem { public string source { get; set; } public string target { get; set; } }
+    internal sealed class RegionSpec {
+        public string id { get; set; }
+        public string xexSha256 { get; set; }
+        public string config { get; set; }
+        public string hostLib { get; set; }
+    }
     internal sealed class Recipe {
         public int format { get; set; }
         public string buildId { get; set; }
@@ -22,6 +28,7 @@ internal static class PortableBuild {
         public string[] link { get; set; }
         public Item[] files { get; set; }
         public RuntimeItem[] runtimeFiles { get; set; }
+        public RegionSpec[] regions { get; set; }
     }
     static readonly string CompressedPackage = Path.Combine(Launcher.Root,"preparation");
     static string Package = CompressedPackage;
@@ -36,20 +43,78 @@ internal static class PortableBuild {
         if(!full.StartsWith(Path.GetFullPath(root).TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Portable package path escapes its folder.");
         return full;
     }
+    static readonly object recipeGate = new object();
+    static string cachedRecipePath;
+    static long cachedRecipeTicks, cachedRecipeLength;
+    static Recipe cachedRecipe;
+
     static Recipe Load() {
-        string file=Path.Combine(Package,"build.json");
-        if(!File.Exists(file)) throw new FileNotFoundException("Extract the entire player ZIP beside DWG2R.exe. Its preparation folder is required.");
-        var recipe=new JavaScriptSerializer { MaxJsonLength=16*1024*1024 }.Deserialize<Recipe>(File.ReadAllText(file));
-        if(recipe==null || recipe.format!=1 || String.IsNullOrWhiteSpace(recipe.buildId) || recipe.files==null || recipe.compile==null || recipe.link==null || recipe.runtimeFiles==null)
+        string file = Path.GetFullPath(Path.Combine(Package, "build.json"));
+        var fi = new FileInfo(file);
+        if (!fi.Exists) throw new FileNotFoundException("Extract the entire player ZIP beside DWG2R.exe. Its preparation folder is required.");
+        long ticks = fi.LastWriteTimeUtc.Ticks, length = fi.Length;
+        lock (recipeGate) {
+            if (cachedRecipe != null && cachedRecipeLength == length && cachedRecipeTicks == ticks &&
+                String.Equals(cachedRecipePath, file, StringComparison.OrdinalIgnoreCase))
+                return cachedRecipe;
+        }
+        var recipe = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }.Deserialize<Recipe>(File.ReadAllText(file));
+        if (recipe == null || recipe.format != 1 || String.IsNullOrWhiteSpace(recipe.buildId) || recipe.files == null || recipe.compile == null || recipe.link == null || recipe.runtimeFiles == null)
             throw new InvalidDataException("Unsupported portable build package.");
+        lock (recipeGate) {
+            cachedRecipePath = file;
+            cachedRecipeTicks = ticks;
+            cachedRecipeLength = length;
+            cachedRecipe = recipe;
+        }
         return recipe;
     }
+    internal static RegionSpec ResolveRegion(Recipe r,string xexHash) {
+        if(r.regions!=null && r.regions.Length>0) {
+            foreach(var region in r.regions) {
+                if(region!=null && String.Equals(region.xexSha256,xexHash,StringComparison.OrdinalIgnoreCase)) {
+                    if(String.IsNullOrWhiteSpace(region.config) || String.IsNullOrWhiteSpace(region.hostLib))
+                        throw new InvalidDataException("Invalid portable region specification.");
+                    return region;
+                }
+            }
+            throw new InvalidDataException("This portable build package does not support the installed game region.");
+        }
+        if(!String.Equals(xexHash,Launcher.XexHash,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("This portable build package only supports the USA release.");
+        return new RegionSpec {
+            id="usa",
+            xexSha256=Launcher.XexHash,
+            config="config/dwg2.toml",
+            hostLib="lib/libdwg2-host.a"
+        };
+    }
+    internal static string[] RegionLinkTemplate(Recipe r,RegionSpec region) {
+        string target="{portable}/"+region.hostLib.Replace('\\','/');
+        return r.link.Select(x=>x=="{portable}/lib/libdwg2-host.a"?target:x).ToArray();
+    }
     internal static bool Ready() {
-        string marker=Path.Combine(Launcher.Root,"bin","portable-build.txt");
-        if(!File.Exists(marker) || !File.Exists(Path.Combine(Launcher.Root,"bin","dwg2.exe"))) return false;
+        return Ready(Launcher.ActiveGameDataDir(), null);
+    }
+    internal static bool Ready(string gameDataDir) {
+        return Ready(gameDataDir, null);
+    }
+    internal static bool Ready(string gameDataDir, string knownXexHash) {
+        if(String.IsNullOrEmpty(gameDataDir)) return false;
+        string xex=Path.Combine(gameDataDir,"default.xex");
+        if(!File.Exists(xex)) return false;
+        string actualHash=knownXexHash ?? Launcher.Hash(xex);
+        if(!Launcher.IsSupportedXexHash(actualHash)) return false;
+        bool namedJp=Launcher.IsJpSlot(gameDataDir);
+        bool namedWestern=Path.GetFileName(Path.GetFullPath(gameDataDir).TrimEnd('\\','/')).Equals("game-data",StringComparison.OrdinalIgnoreCase);
+        bool hashIsJp=(actualHash==Launcher.JpXexHash);
+        if((namedJp && !hashIsJp) || (namedWestern && hashIsJp)) return false;
+        string marker=Path.Combine(Launcher.Root,"bin",hashIsJp?"portable-build-jp.txt":"portable-build.txt");
+        string exe=Path.Combine(Launcher.Root,"bin",hashIsJp?"dwg2-jp.exe":"dwg2.exe");
+        if(!File.Exists(marker) || !File.Exists(exe)) return false;
         var r=Load();string[] state=File.ReadAllLines(marker);
-        if(state.Length!=3 || state[0]!=r.buildId || state[1]!=Launcher.XexHash) return false;
-        return state[2]==Launcher.Hash(Path.Combine(Launcher.Root,"bin","dwg2.exe")) &&
+        if(state.Length!=3 || state[0]!=r.buildId || state[1]!=actualHash) return false;
+        return state[2]==Launcher.Hash(exe) &&
             r.runtimeFiles.All(f=>File.Exists(Inside(Path.Combine(Launcher.Root,"bin"),f.target)));
     }
     static string Expand(string text,string work) {
@@ -80,6 +145,118 @@ internal static class PortableBuild {
         }
     }
     internal static void Prepare(Action<string> report,SetupProgress progress=null) {
+        Prepare(Launcher.ActiveGameDataDir() ?? Launcher.Game,report,progress);
+    }
+    sealed class ArchiveEntryPlan {
+        internal int Index;
+        internal string Name;
+        internal string Output;
+        internal string Sha256;
+        internal long Length;
+    }
+    internal static void ExtractVerifiedToolsArchive(string archive, string metadataPath, string buildJsonPath, string temporary, SetupProgress progress = null) {
+        var info = new JavaScriptSerializer().Deserialize<ArchiveInfo>(File.ReadAllText(metadataPath));
+        if (info == null || info.format != 1 || info.expandedBytes < 0 || Launcher.Hash(archive) != info.sha256)
+            throw new InvalidDataException("The compressed preparation tools are damaged. Extract the complete player ZIP again.");
+        var recipe = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }.Deserialize<Recipe>(File.ReadAllText(buildJsonPath));
+        if (recipe == null || recipe.format != 1 || String.IsNullOrWhiteSpace(recipe.buildId) || recipe.files == null || recipe.compile == null || recipe.link == null || recipe.runtimeFiles == null)
+            throw new InvalidDataException("Unsupported portable build package.");
+        string packageDir = Path.GetDirectoryName(buildJsonPath);
+        var expected = BuildExpectedToolsMap(recipe, packageDir, buildJsonPath);
+        ExtractVerifiedToolsArchive(archive, info, expected, temporary, progress);
+    }
+    static Dictionary<string, Item> BuildExpectedToolsMap(Recipe recipe, string packageDir, string buildJsonPath) {
+        var expected = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in recipe.files) {
+            Inside(packageDir, file.path);
+            if (expected.ContainsKey(file.path)) throw new InvalidDataException("Duplicate preparation entry.");
+            expected.Add(file.path, file);
+        }
+        expected.Add("build.json", new Item { path = "build.json", sha256 = Launcher.Hash(buildJsonPath) });
+        return expected;
+    }
+    static void ExtractVerifiedToolsArchive(string archive, ArchiveInfo info, Dictionary<string, Item> expected, string temporary, SetupProgress progress) {
+        var entries = new List<ArchiveEntryPlan>();
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        using (var zip = ZipFile.OpenRead(archive)) {
+            for (int idx = 0; idx < zip.Entries.Count; idx++) {
+                var entry = zip.Entries[idx];
+                string name = entry.FullName;
+                if (name.Contains("\\") || name.Contains(":") || name.Split('/').Any(x => x == "" || x == "." || x == "..") || !expected.ContainsKey(name) || !seen.Add(name))
+                    throw new InvalidDataException("Unexpected preparation archive entry.");
+                if (entry.Length < 0 || total > info.expandedBytes - entry.Length)
+                    throw new InvalidDataException("Preparation archive size differs.");
+                string output = Inside(temporary, name);
+                dirs.Add(Path.GetDirectoryName(output));
+                total += entry.Length;
+                entries.Add(new ArchiveEntryPlan { Index = idx, Name = name, Output = output, Sha256 = expected[name].sha256, Length = entry.Length });
+            }
+        }
+        if (total != info.expandedBytes || seen.Count != expected.Count)
+            throw new InvalidDataException("Incomplete preparation archive.");
+        foreach (string dir in dirs) Directory.CreateDirectory(dir);
+        if (entries.Count == 0) return;
+
+        int workers = Math.Min(Math.Max(2, Math.Min(Environment.ProcessorCount, 8)), entries.Count);
+        long extractedTotal = 0, verifiedTotal = 0, nextReportMs = 0;
+        var sw = Stopwatch.StartNew();
+        bool failed = false;
+        try {
+            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, workerId => {
+                byte[] buffer = new byte[256 * 1024];
+                byte[] empty = new byte[0];
+                try {
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var zip = ZipFile.OpenRead(archive)) {
+                        for (int i = workerId; i < entries.Count && !Volatile.Read(ref failed); i += workers) {
+                            var item = entries[i];
+                            var entry = zip.Entries[item.Index];
+                            if (entry.FullName != item.Name)
+                                throw new InvalidDataException("Unexpected preparation archive entry.");
+                            sha.Initialize();
+                            long entryBytes = 0;
+                            using (var input = entry.Open())
+                            using (var stream = new FileStream(item.Output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 256 * 1024)) {
+                                int count;
+                                while ((count = input.Read(buffer, 0, buffer.Length)) != 0) {
+                                    if (Volatile.Read(ref failed)) return;
+                                    sha.TransformBlock(buffer, 0, count, null, 0);
+                                    stream.Write(buffer, 0, count);
+                                    entryBytes += count;
+                                    long done = Interlocked.Add(ref extractedTotal, count);
+                                    if (progress != null) {
+                                        long nowMs = sw.ElapsedMilliseconds, prev = Interlocked.Read(ref nextReportMs);
+                                        if (nowMs >= prev && Interlocked.CompareExchange(ref nextReportMs, nowMs + 50, prev) == prev)
+                                            progress.Report(0.03 + 0.17 * done / Math.Max(1, info.expandedBytes), "Expanding temporary preparation tools...");
+                                    }
+                                }
+                            }
+                            sha.TransformFinalBlock(empty, 0, 0);
+                            string digest = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+                            if (entryBytes != item.Length)
+                                throw new InvalidDataException("Unexpected preparation archive entry size: " + item.Name);
+                            if (digest != item.Sha256)
+                                throw new InvalidDataException("Damaged preparation component: " + item.Name);
+                            Interlocked.Add(ref verifiedTotal, entryBytes);
+                        }
+                    }
+                } catch {
+                    Volatile.Write(ref failed, true);
+                    throw;
+                }
+            });
+        } catch (AggregateException ae) {
+            Volatile.Write(ref failed, true);
+            if (ae.InnerExceptions.Count > 0)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.InnerExceptions[0]).Throw();
+            throw;
+        }
+        if (verifiedTotal != info.expandedBytes)
+            throw new InvalidDataException("Incomplete preparation archive.");
+    }
+    internal static void Prepare(string gameDataDir,Action<string> report,SetupProgress progress=null) {
         if(progress!=null) progress.Report(0,"Checking setup package...");
         var recipe=Load();
         string archive=Path.Combine(CompressedPackage,"tools.zip");
@@ -88,47 +265,15 @@ internal static class PortableBuild {
         var info=new JavaScriptSerializer().Deserialize<ArchiveInfo>(File.ReadAllText(metadata));
         if(info==null || info.format!=1 || info.expandedBytes<0 || Launcher.Hash(archive)!=info.sha256) throw new InvalidDataException("The compressed preparation tools are damaged. Extract the complete player ZIP again.");
         if(progress!=null) progress.Report(0.03,"Expanding temporary preparation tools...");
-        var expected=new Dictionary<string,Item>(StringComparer.OrdinalIgnoreCase);
-        foreach(var file in recipe.files) {
-            Inside(CompressedPackage,file.path);
-            if(expected.ContainsKey(file.path)) throw new InvalidDataException("Duplicate preparation entry.");
-            expected.Add(file.path,file);
-        }
-        expected.Add("build.json",new Item{path="build.json",sha256=Launcher.Hash(Path.Combine(CompressedPackage,"build.json"))});
+        var expected=BuildExpectedToolsMap(recipe,CompressedPackage,Path.Combine(CompressedPackage,"build.json"));
         string parent=Path.Combine(Launcher.Root,".local-build");Directory.CreateDirectory(parent);
         if((File.GetAttributes(parent)&FileAttributes.ReparsePoint)!=0) throw new IOException("The local preparation folder must not be a link.");
         string temporary=Path.Combine(parent,"tools-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temporary);
         try {
             report("Expanding temporary preparation tools...");
-            long total=0;var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            byte[] buffer=new byte[65536];byte[] empty=new byte[0];
-            var madeDirs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var sw=Stopwatch.StartNew();long nextReportMs=0;
-            using(var sha=System.Security.Cryptography.SHA256.Create())
-            using(var zip=ZipFile.OpenRead(archive)) {
-                foreach(var entry in zip.Entries) {
-                    string name=entry.FullName;
-                    if(name.Contains("\\") || name.Contains(":") || name.Split('/').Any(x=>x=="" || x=="." || x=="..") || !expected.ContainsKey(name) || !seen.Add(name)) throw new InvalidDataException("Unexpected preparation archive entry.");
-                    if(entry.Length<0 || total>info.expandedBytes-entry.Length) throw new InvalidDataException("Preparation archive size differs.");
-                    string output=Inside(temporary,name);
-                    string dir=Path.GetDirectoryName(output);if(madeDirs.Add(dir))Directory.CreateDirectory(dir);
-                    sha.Initialize();long entryBytes=0;
-                    using(var input=entry.Open()) using(var stream=new FileStream(output,FileMode.CreateNew,FileAccess.Write)) {
-                        int count;
-                        while((count=input.Read(buffer,0,buffer.Length))!=0) {
-                            sha.TransformBlock(buffer,0,count,null,0);stream.Write(buffer,0,count);total+=count;entryBytes+=count;
-                            if(progress!=null && sw.ElapsedMilliseconds>=nextReportMs) { nextReportMs=sw.ElapsedMilliseconds+50;progress.Report(0.03+0.17*total/Math.Max(1,info.expandedBytes),"Expanding temporary preparation tools..."); }
-                        }
-                    }
-                    sha.TransformFinalBlock(empty,0,0);
-                    string digest=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
-                    if(entryBytes!=entry.Length) throw new InvalidDataException("Unexpected preparation archive entry size: "+name);
-                    if(digest!=expected[name].sha256) throw new InvalidDataException("Damaged preparation component: "+name);
-                }
-            }
-            if(total!=info.expandedBytes || seen.Count!=expected.Count) throw new InvalidDataException("Incomplete preparation archive.");
+            ExtractVerifiedToolsArchive(archive,info,expected,temporary,progress);
             Package=temporary;
-            PrepareExpanded(report,progress==null?null:progress.Range(0.20,0.98),true);
+            PrepareExpanded(gameDataDir,report,progress==null?null:progress.Range(0.20,0.98),true);
         } finally {
             Package=CompressedPackage;
             // Only this unique owned tools directory is removed; imported games and saves are outside it.
@@ -136,7 +281,48 @@ internal static class PortableBuild {
         }
         if(progress!=null) progress.Report(1,"Preparation finished.");
     }
-    static void PrepareExpanded(Action<string> report,SetupProgress progress,bool alreadyVerified=false) {
+    internal static void InstallStagedBin(string staged,string bin) {
+        Directory.CreateDirectory(bin);
+        string backupDir=null;
+        var installed=new List<KeyValuePair<string,string>>();
+        try {
+            foreach(string src in Directory.GetFiles(staged)) {
+                string name=Path.GetFileName(src);
+                string dest=Path.Combine(bin,name);
+                string temp=Path.Combine(bin,"."+name+"."+Guid.NewGuid().ToString("N")+".tmp");
+                try {
+                    File.Copy(src,temp,true);
+                    if(File.Exists(dest)) {
+                        if(backupDir==null) {
+                            string backups=Path.Combine(Launcher.Root,"bin-backups");
+                            Directory.CreateDirectory(backups);
+                            backupDir=Path.Combine(backups,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+                            Directory.CreateDirectory(backupDir);
+                        }
+                        string backupFile=Path.Combine(backupDir,name);
+                        File.Replace(temp,dest,backupFile);
+                        installed.Add(new KeyValuePair<string,string>(dest,backupFile));
+                    } else {
+                        File.Move(temp,dest);
+                        installed.Add(new KeyValuePair<string,string>(dest,null));
+                    }
+                } finally { if(File.Exists(temp)) File.Delete(temp); }
+            }
+        } catch {
+            for(int i=installed.Count-1;i>=0;i--) {
+                string dest=installed[i].Key,backupFile=installed[i].Value;
+                try {
+                    if(backupFile==null) { if(File.Exists(dest)) File.Delete(dest); }
+                    else if(File.Exists(backupFile)) {
+                        if(File.Exists(dest)) File.Replace(backupFile,dest,null);
+                        else File.Move(backupFile,dest);
+                    }
+                } catch {}
+            }
+            throw;
+        }
+    }
+    static void PrepareExpanded(string gameDataDir,Action<string> report,SetupProgress progress,bool alreadyVerified=false) {
         var r=Load();report("Checking bundled preparation tools...");
         var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);int checkedFiles=0;
         foreach(var f in r.files) {
@@ -154,14 +340,21 @@ internal static class PortableBuild {
         if((File.GetAttributes(parent)&FileAttributes.ReparsePoint)!=0) throw new IOException("The local preparation folder must not be a link.");
         string work=Path.Combine(parent,"prepare-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
         string input=Path.Combine(work,"input");Directory.CreateDirectory(input);
-        File.Copy(Path.Combine(Launcher.Game,"default.xex"),Path.Combine(input,"default.xex"));
-        string config=Inside(Package,"config/dwg2.toml");
-        if(!seen.Contains("config/dwg2.toml")) throw new InvalidDataException("Unverified game configuration.");
+        string inputHash=Launcher.InstalledXexHash(gameDataDir);
+        File.Copy(Path.Combine(gameDataDir,"default.xex"),Path.Combine(input,"default.xex"));
+        if(Launcher.Hash(Path.Combine(input,"default.xex"))!=inputHash) throw new IOException("Installed game executable changed during preparation.");
+        var region=ResolveRegion(r,inputHash);
+        bool isJp=String.Equals(region.id,"jp",StringComparison.OrdinalIgnoreCase) || inputHash==Launcher.JpXexHash;
+        string exeName=isJp?"dwg2-jp.exe":"dwg2.exe";
+        string markerName=isJp?"portable-build-jp.txt":"portable-build.txt";
+        string configRel=region.config.Replace('\\','/'),hostLibRel=region.hostLib.Replace('\\','/');
+        string config=Inside(Package,configRel);Inside(Package,hostLibRel);
+        if(!seen.Contains(configRel)) throw new InvalidDataException("Unverified game configuration: "+configRel);
+        if(!seen.Contains(hostLibRel)) throw new InvalidDataException("Unverified host library: "+hostLibRel);
         File.Copy(config,Path.Combine(work,"dwg2.toml"));
         string generated=Path.Combine(work,"generated"),objects=Path.Combine(work,"objects");Directory.CreateDirectory(objects);
         using(var cache=new LocalBuildCache(parent,generated,Package,report)) {
-        string inputHash=Launcher.Hash(Path.Combine(input,"default.xex"));
-        string generationKey=LocalBuildCache.Key(new[]{"generated-source-v1",inputHash}.Concat(r.files.Where(f=>f.path.StartsWith("codegen/",StringComparison.Ordinal)||f.path.StartsWith("config/",StringComparison.Ordinal)).OrderBy(f=>f.path,StringComparer.Ordinal).Select(f=>f.path+":"+f.sha256)).ToArray());
+        string generationKey=LocalBuildCache.Key(new[]{"generated-source-v1",inputHash}.Concat(r.files.Where(f=>f.path.StartsWith("codegen/",StringComparison.Ordinal)||f.path.Equals(configRel,StringComparison.OrdinalIgnoreCase)).OrderBy(f=>f.path,StringComparer.Ordinal).Select(f=>f.path+":"+f.sha256)).ToArray());
         bool generationReused=cache.RestoreGeneration(generationKey,generated);
         if(!generationReused) {
         report("Preparing your game locally...");
@@ -193,7 +386,7 @@ internal static class PortableBuild {
         string context=LocalBuildCache.Key("compile-cache-v1",compilerIdentity,headerInventory,String.Join("\n",r.compile),"stable-prefix-map-v1",LocalBuildCache.DependencyKey(pchDeps));
         var outputs=new string[sources.Length];var keys=new string[sources.Length];var pending=new List<int>();int reused=0;
         var hitFlags=new bool[sources.Length];
-        int workers=Math.Max(2,Math.Min(Environment.ProcessorCount,8));
+        int workers=Math.Max(2,Math.Min(Environment.ProcessorCount,16));
         Parallel.For(0,sources.Length,new ParallelOptions{MaxDegreeOfParallelism=workers},i=>{
             keys[i]=LocalBuildCache.Key(context,Path.GetFileName(sources[i]),cache.Hash(sources[i]));
             hitFlags[i]=cache.Reuse(keys[i],out outputs[i]);
@@ -214,18 +407,11 @@ internal static class PortableBuild {
         string cacheLogs=Path.Combine(Launcher.Root,"logs");Directory.CreateDirectory(cacheLogs);
         File.WriteAllText(Path.Combine(cacheLogs,"build-cache-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff")+".json"),new JavaScriptSerializer().Serialize(summary));
         string staged=Path.Combine(work,"bin");Directory.CreateDirectory(staged);
-        Run("finish-game",compiler,outputs.Concat(r.link.Select(x=>Expand(x,work))).Concat(new[]{"-o",Path.Combine(staged,"dwg2.exe")}),work,report);
+        Run("finish-game",compiler,outputs.Concat(RegionLinkTemplate(r,region).Select(x=>Expand(x,work))).Concat(new[]{"-o",Path.Combine(staged,exeName)}),work,report);
         if(progress!=null) progress.Report(0.97,"Installing your game executable...");
         foreach(var f in r.runtimeFiles) File.Copy(Inside(Package,f.source),Inside(staged,f.target));
-        File.WriteAllLines(Path.Combine(staged,"portable-build.txt"),new[]{r.buildId,Launcher.XexHash,Launcher.Hash(Path.Combine(staged,"dwg2.exe"))});
-        string bin=Path.Combine(Launcher.Root,"bin"),backup=null;
-        if(Directory.Exists(bin)) {
-            string backups=Path.Combine(Launcher.Root,"bin-backups");Directory.CreateDirectory(backups);
-            backup=Path.Combine(backups,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
-            Directory.Move(bin,backup);
-        }
-        try { Directory.Move(staged,bin); }
-        catch { if(backup!=null && !Directory.Exists(bin)) Directory.Move(backup,bin); throw; }
+        File.WriteAllLines(Path.Combine(staged,markerName),new[]{r.buildId,inputHash,Launcher.Hash(Path.Combine(staged,exeName))});
+        InstallStagedBin(staged,Path.Combine(Launcher.Root,"bin"));
         if(progress!=null) progress.Report(0.99,"Removing temporary preparation files...");
         report("Game prepared. Retained private build cache for future incremental updates.");
         // This unique owned workspace contains only transient generated output.
@@ -297,7 +483,7 @@ internal sealed class LocalBuildCache : System.IDisposable {
             }
             if(entry.seal!=Key(new[]{"generation-v1",key}.Concat(entry.files.Select(f=>f.name+":"+f.hash)).ToArray()))return false;
             if(!names.Contains("dwg2_pch.h")||entry.files.Count(x=>x.name.EndsWith(".cpp"))<2)return false;
-            int workers=System.Math.Max(2,System.Math.Min(System.Environment.ProcessorCount,8));
+            int workers=System.Math.Max(2,System.Math.Min(System.Environment.ProcessorCount,16));
             int valid=1;
             System.Threading.Tasks.Parallel.ForEach(entry.files,new System.Threading.Tasks.ParallelOptions{MaxDegreeOfParallelism=workers},f=>{
                 if(System.Threading.Interlocked.CompareExchange(ref valid,0,0)==0)return;
@@ -318,7 +504,7 @@ internal sealed class LocalBuildCache : System.IDisposable {
         try {
             string[] paths=System.IO.Directory.GetFiles(directory).Where(p=>p.EndsWith(".cpp")||p.EndsWith(".h")).OrderBy(p=>p,System.StringComparer.Ordinal).ToArray();
             var files=new GeneratedFile[paths.Length];
-            int workers=System.Math.Max(2,System.Math.Min(System.Environment.ProcessorCount,8));
+            int workers=System.Math.Max(2,System.Math.Min(System.Environment.ProcessorCount,16));
             System.Threading.Tasks.Parallel.For(0,paths.Length,new System.Threading.Tasks.ParallelOptions{MaxDegreeOfParallelism=workers},i=>{
                 files[i]=new GeneratedFile{name=System.IO.Path.GetFileName(paths[i]),hash=Blob("blobs",paths[i],".blob")};
             });

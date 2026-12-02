@@ -13,23 +13,24 @@
 
 #include <rex/chrono/clock.h>
 #include "fixed60.h"
+#include "region_addrs.h"
 #include "video_control.h"
 
 extern "C" __declspec(dllimport) uint64_t Dwg2PauseActiveTicks();
 
-REX_EXTERN(__imp__sub_82119380);
-REX_EXTERN(__imp__sub_82545F60);
-REX_EXTERN(__imp__sub_82225298);
-REX_EXTERN(__imp__sub_82386348);
-REX_EXTERN(__imp__sub_82374848);
-REX_EXTERN(__imp__sub_822F9680);
-REX_EXTERN(__imp__sub_82302148);
-REX_EXTERN(__imp__sub_822F9750);
-REX_EXTERN(__imp__sub_82302998);
-REX_EXTERN(__imp__sub_821A0578);
-REX_EXTERN(__imp__sub_823FAC30);
-REX_EXTERN(__imp__sub_82152670);
-REX_EXTERN(__imp__sub_821524C0);
+REX_EXTERN(DWG2_IMP_BATTLE_STEP);
+REX_EXTERN(DWG2_IMP_SCENE_TIME);
+REX_EXTERN(DWG2_IMP_VIEW_UPLOAD);
+REX_EXTERN(DWG2_IMP_CAM_POSE);
+REX_EXTERN(DWG2_IMP_GUEST_SWAP);
+REX_EXTERN(DWG2_IMP_GPU_WAIT_SWAP);
+REX_EXTERN(DWG2_IMP_GPU_POLL);
+REX_EXTERN(DWG2_IMP_SWAP_QUEUE);
+REX_EXTERN(DWG2_IMP_SWAP_CALLBACK);
+REX_EXTERN(DWG2_IMP_PARTICLE_FREE);
+REX_EXTERN(DWG2_IMP_PARTICLE_RING);
+REX_EXTERN(DWG2_IMP_BATTLE_TICK);
+REX_EXTERN(DWG2_IMP_BATTLE_DRAW);
 
 namespace {
 
@@ -133,8 +134,8 @@ bool Dwg2TurboEnabled() {
 }
 
 bool IsPureActiveGameplay(uint8_t* base) {
-  if ((REX_LOAD_U32(0x826CB400) & 1) == 0) return false;
-  constexpr uint32_t p1 = 0x826C4F10u;  // root (0x826C4F00) + 16
+  if ((REX_LOAD_U32(dwg2::addrs::kBattleFlags) & 1) == 0) return false;
+  constexpr uint32_t p1 = dwg2::addrs::kBattlePlayer1;  // root (0x826C4F00) + 16
   // shortcut: gates on 1P battle suppression flags; upgrade to check root+2928 if 2P split-screen diverges
   return dwg2::timing::PureActiveBattle(
       REX_LOAD_U32(p1 + 1416), REX_LOAD_U32(p1 + 1432), REX_LOAD_U32(p1 + 1492),
@@ -171,10 +172,17 @@ void SyncBattlePacing(bool battle_active) {
               desired != 0, applied != 0);
 }
 
+#if defined(DWG2_REGION_JP)
+// region_addrs.h lists 0x826AE648 (engine singleton) on JP; actual qm pointer is 0x826D17C0 + 32.
+constexpr uint32_t kParticleQueueManager = 0x826D17E0u;
+#else
+constexpr uint32_t kParticleQueueManager = dwg2::addrs::kParticleQueueManager;
+#endif
+
 // Wait until the particle worker finishes consuming queued batches before freeing a trail
 // or running consecutive fixed catch-up ticks. Bounded at 50 ms to never deadlock shutdown.
 void WaitForParticleWorkerIdle(uint8_t* base, bool allow_open_batch_park) {
-  const uint32_t qm = REX_LOAD_U32(0x826F77A0);
+  const uint32_t qm = REX_LOAD_U32(kParticleQueueManager);
   if (!qm || REX_LOAD_U32(qm + 28) != 0) return;
   auto is_safe = [&](uint32_t& pending, uint32_t& ring_count, bool& parked) {
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -218,7 +226,7 @@ void WaitForParticleWorkerIdle(uint8_t* base, bool allow_open_batch_park) {
 }
 
 void CaptureBattleView(uint8_t* base) {
-  const auto root = (REX_LOAD_U32(0x826CB400) & 1) != 0 ? 0x826C4F00u : 0u;
+  const auto root = (REX_LOAD_U32(dwg2::addrs::kBattleFlags) & 1) != 0 ? dwg2::addrs::kBattleRoot : 0u;
   const auto owner = root ? REX_LOAD_U32(root + 23760) : 0u;
   const auto view = owner ? REX_LOAD_U32(owner + 68) : 0u;
   const auto view_camera = view ? REX_LOAD_U32(view + 40) : 0u;
@@ -226,7 +234,7 @@ void CaptureBattleView(uint8_t* base) {
   if (view && view_camera) {
     sample.view = view;
     sample.view_camera = view_camera;
-    constexpr uint32_t camera_data = 0x826C52F0u;
+    constexpr uint32_t camera_data = dwg2::addrs::kBattleCameraData;
     for (unsigned i = 0; i < sample.projection.size(); ++i) {
       sample.pose[i] = std::bit_cast<float>(REX_LOAD_U32(camera_data + 112 + 4 * i));
       sample.projection[i] = std::bit_cast<float>(REX_LOAD_U32(camera_data + 176 + 4 * i));
@@ -265,19 +273,24 @@ void CaptureBattleView(uint8_t* base) {
   view_camera_overridden = false;
 }
 
-constexpr uint32_t battle_manager = 0x826C3998;
+constexpr uint32_t battle_manager = dwg2::addrs::kBattleManager;
 bool BattleCanStep(uint8_t* base) {
-  if (REX_LOAD_U32(battle_manager + 8) != 14 || REX_LOAD_U32(battle_manager + 12) != 52)
+#if defined(DWG2_REGION_JP)
+  constexpr uint32_t kSceneNone = 42;
+#else
+  constexpr uint32_t kSceneNone = 52;
+#endif
+  if (REX_LOAD_U32(battle_manager + 8) != 14 || REX_LOAD_U32(battle_manager + 12) != kSceneNone)
     return false;
   const auto scene = REX_LOAD_U32(battle_manager + 20);
-  return scene && REX_LOAD_U32(scene) == 0x82036194;
+  return scene && REX_LOAD_U32(scene) == dwg2::addrs::kBattleSceneVtable;
 }
 
 }  // namespace
 
-REX_HOOK_RAW(sub_823FAC30) {
+REX_HOOK_RAW(DWG2_SUB_PARTICLE_RING) {
   std::atomic_thread_fence(std::memory_order_acquire);
-  const uint32_t qm = REX_LOAD_U32(0x826F77A0);
+  const uint32_t qm = REX_LOAD_U32(kParticleQueueManager);
   const uint32_t ring = ctx.r3.u32;
   if (qm != 0 && ring != 0 && ring == REX_LOAD_U32(qm + 20) && REX_LOAD_U32(qm + 32) != 0 &&
       REX_LOAD_U32(qm + 28) == 0 && REX_LOAD_U32(ring + 36) == 0) {
@@ -298,21 +311,21 @@ REX_HOOK_RAW(sub_823FAC30) {
     particle_worker_empty_parked.store(false, std::memory_order_seq_cst);
     std::atomic_thread_fence(std::memory_order_seq_cst);
   }
-  __imp__sub_823FAC30(ctx, base);
+  DWG2_IMP_PARTICLE_RING(ctx, base);
 }
 
-REX_HOOK_RAW(sub_821A0578) {
+REX_HOOK_RAW(DWG2_SUB_PARTICLE_FREE) {
   WaitForParticleWorkerIdle(base, true);
-  __imp__sub_821A0578(ctx, base);
+  DWG2_IMP_PARTICLE_FREE(ctx, base);
 }
 
-REX_HOOK_RAW(sub_82152670) {
+REX_HOOK_RAW(DWG2_SUB_BATTLE_TICK) {
   battle_ticks.fetch_add(1, std::memory_order_relaxed);
-  __imp__sub_82152670(ctx, base);
+  DWG2_IMP_BATTLE_TICK(ctx, base);
 }
 
-REX_HOOK_RAW(sub_821524C0) {
-  __imp__sub_821524C0(ctx, base);
+REX_HOOK_RAW(DWG2_SUB_BATTLE_DRAW) {
+  DWG2_IMP_BATTLE_DRAW(ctx, base);
   const auto now = BattleClock::now();
   static thread_local auto start = now;
   battle_draws.fetch_add(1, std::memory_order_relaxed);
@@ -325,11 +338,11 @@ REX_HOOK_RAW(sub_821524C0) {
   }
 }
 
-REX_HOOK_RAW(sub_82545F60) {
+REX_HOOK_RAW(DWG2_SUB_SCENE_TIME) {
   const auto return_address = ctx.lr;
-  __imp__sub_82545F60(ctx, base);
+  DWG2_IMP_SCENE_TIME(ctx, base);
   // This pair feeds both accumulated scene time and the virtual tick's delta.
-  if (fixed_battle_step && return_address == 0x82128B00) {
+  if (fixed_battle_step && return_address == dwg2::addrs::kSceneTimeDeltaCaller) {
     const bool turbo_setting = Dwg2TurboEnabled();
     const bool pure_battle = IsPureActiveGameplay(base);
     const double step_num = dwg2::timing::BattleStepNumerator(turbo_setting, pure_battle);
@@ -342,12 +355,12 @@ REX_HOOK_RAW(sub_82545F60) {
                   turbo_state != 0, step_num, turbo_setting, pure_battle);
     }
   }
-  if (fixed_battle_step && return_address == 0x82128B14) ctx.f1.f64 = 60.0;
+  if (fixed_battle_step && return_address == dwg2::addrs::kSceneTimeScaleCaller) ctx.f1.f64 = 60.0;
 }
 
-REX_HOOK_RAW(sub_82119380) {
+REX_HOOK_RAW(DWG2_SUB_BATTLE_STEP) {
   static const bool enabled = Dwg2EnvEnabled(L"DWG2_EXPERIMENTAL_FIXED_BATTLE", true);
-  if (!enabled || ctx.lr != 0x821107A8 || ctx.r3.u32 != battle_manager || !BattleCanStep(base)) {
+  if (!enabled || ctx.lr != dwg2::addrs::kBattleStepCaller || ctx.r3.u32 != battle_manager || !BattleCanStep(base)) {
     measure_battle_swap = false;
     battle_swap_unlock.store(false, std::memory_order_relaxed);
     SyncBattlePacing(false);
@@ -355,7 +368,7 @@ REX_HOOK_RAW(sub_82119380) {
     view_camera_overridden = false;
     battle_clock.reset();
     battle_sample_ticks = 0;
-    __imp__sub_82119380(ctx, base);
+    DWG2_IMP_BATTLE_STEP(ctx, base);
     return;
   }
   measure_battle_swap = true;
@@ -382,7 +395,7 @@ REX_HOOK_RAW(sub_82119380) {
     }
     tick_projection_view = 0;
     fixed_battle_step = true;
-    __imp__sub_82119380(ctx, base);
+    DWG2_IMP_BATTLE_STEP(ctx, base);
     fixed_battle_step = false;
     if (!ctx.r3.u32 || !BattleCanStep(base)) {
       measure_battle_swap = false;
@@ -398,12 +411,17 @@ REX_HOOK_RAW(sub_82119380) {
   }
 }
 
-REX_HOOK_RAW(sub_82225298) {
+REX_HOOK_RAW(DWG2_SUB_VIEW_UPLOAD) {
+#if defined(DWG2_REGION_JP)
+  const auto view =
+      (ctx.r3.u32 && ctx.r4.u32 < 4) ? REX_LOAD_U32(ctx.r3.u32 + (ctx.r4.u32 + 17u) * 4u) : 0u;
+#else
   const auto view = ctx.r3.u32;
-  const bool sample = (ctx.lr == 0x82152090 || ctx.lr == 0x821521E0) && view &&
+#endif
+  const bool sample = (ctx.lr == dwg2::addrs::kViewUploadCallerA || ctx.lr == dwg2::addrs::kViewUploadCallerB) && view &&
                       previous_battle_view.view == view && current_battle_view.view == view &&
                       current_battle_view.view_camera != 0;
-  __imp__sub_82225298(ctx, base);
+  DWG2_IMP_VIEW_UPLOAD(ctx, base);
   if (!sample) return;
 
   const auto view_camera = current_battle_view.view_camera;
@@ -510,38 +528,45 @@ REX_HOOK_RAW(sub_82225298) {
   }
 }
 
-REX_HOOK_RAW(sub_822F9680) {
+REX_HOOK_RAW(DWG2_SUB_GPU_WAIT_SWAP) {
   if (!outer_battle_swap) {
-    __imp__sub_822F9680(ctx, base);
+#if defined(DWG2_REGION_JP)
+    outer_swap_poll_count = 0;
+#endif
+    DWG2_IMP_GPU_WAIT_SWAP(ctx, base);
     return;
   }
   outer_swap_poll_count = 0;
   const auto start = BattleClock::now();
-  __imp__sub_822F9680(ctx, base);
+  DWG2_IMP_GPU_WAIT_SWAP(ctx, base);
   outer_swap_gpu_wait += BattleClock::now() - start;
 }
 
-REX_HOOK_RAW(sub_82302148) {
+REX_HOOK_RAW(DWG2_SUB_GPU_POLL) {
   // The Xbox delay instructions in this poll compile away on the host.
-  if (outer_battle_swap && ctx.lr == 0x822F9718) {
+#if defined(DWG2_REGION_JP)
+  if (ctx.lr == dwg2::addrs::kGpuPollCaller) {
+#else
+  if (outer_battle_swap && ctx.lr == dwg2::addrs::kGpuPollCaller) {
+#endif
     if (++outer_swap_poll_count <= 64) {
       YieldProcessor();
     } else {
       SwitchToThread();
     }
   }
-  __imp__sub_82302148(ctx, base);
+  DWG2_IMP_GPU_POLL(ctx, base);
 }
 
-REX_HOOK_RAW(sub_82374848) {
+REX_HOOK_RAW(DWG2_SUB_GUEST_SWAP) {
   static thread_local ScopedTimerPeriod timer_res;
   static thread_local BattleClock::time_point window{}, next_guest_swap{};
   static thread_local BattleClock::duration in_swap{}, gpu_wait{};
   static thread_local unsigned swaps = 0;
   static thread_local int prior_cap = -1;
-  const bool measure = measure_battle_swap && ctx.lr == 0x82110798;
+  const bool measure = measure_battle_swap && ctx.lr == dwg2::addrs::kGuestSwapCaller;
   if (!measure) {
-    if (ctx.lr == 0x82110798) {
+    if (ctx.lr == dwg2::addrs::kGuestSwapCaller) {
       swaps = 0;
       in_swap = {};
       gpu_wait = {};
@@ -550,7 +575,7 @@ REX_HOOK_RAW(sub_82374848) {
       timer_res.Set(false);
     }
     if (!battle_swap_unlock.load(std::memory_order_relaxed)) SyncBattlePacing(false);
-    __imp__sub_82374848(ctx, base);
+    DWG2_IMP_GUEST_SWAP(ctx, base);
     return;
   }
   SyncBattlePacing(battle_swap_unlock.load(std::memory_order_relaxed));
@@ -559,7 +584,7 @@ REX_HOOK_RAW(sub_82374848) {
   outer_swap_gpu_wait = {};
   outer_swap_poll_count = 0;
   outer_battle_swap = true;
-  __imp__sub_82374848(ctx, base);
+  DWG2_IMP_GUEST_SWAP(ctx, base);
   outer_battle_swap = false;
   const auto swap_done = BattleClock::now();
   in_swap += swap_done - start;
@@ -601,8 +626,8 @@ REX_HOOK_RAW(sub_82374848) {
   }
 }
 
-REX_HOOK_RAW(sub_822F9750) {
-  if (ctx.lr == 0x82302C94 || ctx.lr == 0x8230C9C8) {
+REX_HOOK_RAW(DWG2_SUB_SWAP_QUEUE) {
+  if (ctx.lr == dwg2::addrs::kSwapQueueCallerA || ctx.lr == dwg2::addrs::kSwapQueueCallerB) {
     const auto interval = (ctx.r7.u32 >> 8) & 0xf;
     const bool battle_active = outer_battle_swap || battle_swap_unlock.load(std::memory_order_relaxed);
     const bool unlock = battle_active && Dwg2ImmediateBattleSwapActive();
@@ -619,10 +644,10 @@ REX_HOOK_RAW(sub_822F9750) {
           unlock, interval, effective, static_cast<uint32_t>(ctx.lr));
     }
   }
-  __imp__sub_822F9750(ctx, base);
+  DWG2_IMP_SWAP_QUEUE(ctx, base);
 }
 
-REX_HOOK_RAW(sub_82302998) {
+REX_HOOK_RAW(DWG2_SUB_SWAP_CALLBACK) {
   const auto original_interval = (ctx.r3.u32 >> 8) & 0xf;
   const bool battle_active = battle_swap_unlock.load(std::memory_order_relaxed);
   const bool unlock = battle_active && Dwg2ImmediateBattleSwapActive();
@@ -638,14 +663,19 @@ REX_HOOK_RAW(sub_82302998) {
         "return=0x{:08X}",
         unlock, original_interval, effective, static_cast<uint32_t>(ctx.lr));
   }
-  __imp__sub_82302998(ctx, base);
+  DWG2_IMP_SWAP_CALLBACK(ctx, base);
 }
 
-REX_HOOK_RAW(sub_82386348) {
+REX_HOOK_RAW(DWG2_SUB_CAM_POSE) {
   const auto camera = ctx.r3.u32;
+#if defined(DWG2_REGION_JP)
+  const auto view = ctx.r27.u32;
+  const bool capture = fixed_battle_step && ctx.lr == dwg2::addrs::kCamPoseCaller && ctx.r26.u32 == 0 && view;
+#else
   const auto view = ctx.r29.u32;
-  const bool capture = fixed_battle_step && ctx.lr == 0x82225844 && ctx.r28.u32 == 0 && view;
-  __imp__sub_82386348(ctx, base);
+  const bool capture = fixed_battle_step && ctx.lr == dwg2::addrs::kCamPoseCaller && ctx.r28.u32 == 0 && view;
+#endif
+  DWG2_IMP_CAM_POSE(ctx, base);
   if (!capture) return;
 
   for (unsigned i = 0; i < tick_projection.size(); ++i) {
@@ -659,19 +689,19 @@ REX_HOOK_RAW(sub_82386348) {
 namespace dwg2::hooks {
 
 void RegisterTimingFpsHooks(rex::runtime::FunctionDispatcher* dispatcher) {
-  if (dispatcher->GetFunction(0x82119380) != &sub_82119380 ||
-      dispatcher->GetFunction(0x82545F60) != &sub_82545F60 ||
-      dispatcher->GetFunction(0x82225298) != &sub_82225298 ||
-      dispatcher->GetFunction(0x82386348) != &sub_82386348 ||
-      dispatcher->GetFunction(0x82374848) != &sub_82374848 ||
-      dispatcher->GetFunction(0x822F9680) != &sub_822F9680 ||
-      dispatcher->GetFunction(0x82302148) != &sub_82302148 ||
-      dispatcher->GetFunction(0x822F9750) != &sub_822F9750 ||
-      dispatcher->GetFunction(0x82302998) != &sub_82302998 ||
-      dispatcher->GetFunction(0x821A0578) != &sub_821A0578 ||
-      dispatcher->GetFunction(0x823FAC30) != &sub_823FAC30 ||
-      dispatcher->GetFunction(0x82152670) != &sub_82152670 ||
-      dispatcher->GetFunction(0x821524C0) != &sub_821524C0) {
+  if (dispatcher->GetFunction(dwg2::addrs::kAddrBattleStep) != &DWG2_SUB_BATTLE_STEP ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrSceneTime) != &DWG2_SUB_SCENE_TIME ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrViewUpload) != &DWG2_SUB_VIEW_UPLOAD ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrCamPose) != &DWG2_SUB_CAM_POSE ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrGuestSwap) != &DWG2_SUB_GUEST_SWAP ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrGpuWaitSwap) != &DWG2_SUB_GPU_WAIT_SWAP ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrGpuPoll) != &DWG2_SUB_GPU_POLL ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrSwapQueue) != &DWG2_SUB_SWAP_QUEUE ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrSwapCallback) != &DWG2_SUB_SWAP_CALLBACK ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrParticleFree) != &DWG2_SUB_PARTICLE_FREE ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrParticleRing) != &DWG2_SUB_PARTICLE_RING ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrBattleTick) != &DWG2_SUB_BATTLE_TICK ||
+      dispatcher->GetFunction(dwg2::addrs::kAddrBattleDraw) != &DWG2_SUB_BATTLE_DRAW) {
     throw std::runtime_error("DWG2 timing/FPS hooks do not match this game build");
   }
 }

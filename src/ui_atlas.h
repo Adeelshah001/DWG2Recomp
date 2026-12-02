@@ -1,8 +1,10 @@
 // Original texture identification and glyph rendering; contains no game pixels.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <vector>
 #include "ui_atlas_fingerprints.h"
@@ -24,6 +26,44 @@ inline int Identify(std::span<const uint8_t> rgba,int width,int height) {
   return 0;
 }
 struct Rect { int x,y,w,h; };
+struct JpSlotPair { Rect jp; Rect usa; };
+inline constexpr std::array<JpSlotPair, 17> kJpMenuIconSlots = {{
+    {{381, 291, 28, 27}, {297, 249, 28, 27}},
+    {{469, 237, 27, 27}, {325, 249, 27, 27}},
+    {{901,  81, 28, 27}, {705, 165, 28, 27}},
+    {{705,  97, 28, 27}, {393, 177, 28, 27}},
+    {{326, 293, 26, 21}, {422, 207, 26, 21}},
+    {{201, 326, 26, 22}, {918,  98, 26, 22}},
+    {{299, 291, 23, 25}, {395, 205, 23, 25}},
+    {{155, 329, 20, 25}, {848, 141, 20, 25}},
+    {{471, 209, 52, 26}, {791, 141, 52, 26}},
+    {{ 97, 329, 53, 27}, {422, 177, 53, 27}},
+    {{353, 291, 28, 27}, {673, 201, 28, 27}},
+    {{525, 208, 28, 28}, {297, 220, 28, 28}},
+    {{553, 209, 27, 27}, {325, 221, 27, 27}},
+    {{669, 145, 28, 27}, {497, 145, 28, 27}},
+    {{269, 260, 26, 28}, {986,   0, 26, 28}},
+    {{609, 205, 28, 27}, {353, 221, 28, 27}},
+    {{953,  77, 28, 27}, {733, 165, 28, 27}},
+}};
+template <typename ApplyFn>
+inline bool ApplyJpMenuIcons(std::vector<uint8_t>& pixels, uint32_t width, uint32_t height,
+                             ApplyFn&& apply_kind3) {
+  if (width != 1024u || height != 512u || pixels.size() != 1024u * 512u * 4u) return false;
+  auto copy_rect = [](const std::vector<uint8_t>& src, Rect s, std::vector<uint8_t>& dst, Rect d) {
+    if (s.w != d.w || s.h != d.h) return;
+    for (int row = 0; row < s.h; ++row) {
+      std::memcpy(dst.data() + (size_t(d.y + row) * 1024u + size_t(d.x)) * 4u,
+                  src.data() + (size_t(s.y + row) * 1024u + size_t(s.x)) * 4u,
+                  size_t(s.w) * 4u);
+    }
+  };
+  std::vector<uint8_t> staged(1024u * 512u * 4u, 0);
+  for (const auto& pair : kJpMenuIconSlots) copy_rect(pixels, pair.jp, staged, pair.usa);
+  if (!apply_kind3(staged)) return false;
+  for (const auto& pair : kJpMenuIconSlots) copy_rect(staged, pair.usa, pixels, pair.jp);
+  return true;
+}
 inline void Icon(std::vector<uint8_t>& p,int width,Rect r,unsigned glyph) {
   const auto& mask=dwg2::art::Glyph(glyph);
   for(int y=0;y<r.h;++y)for(int x=0;x<r.w;++x) {

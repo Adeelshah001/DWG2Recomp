@@ -46,10 +46,12 @@ struct WrappedLines {
   int count = 0;
 };
 
+inline bool IsUtf8Lead(unsigned char c) { return (c & 0xC0u) != 0x80u; }
+
 inline size_t Utf8Codepoints(std::string_view sv) {
   size_t count = 0;
   for (unsigned char c : sv) {
-    if ((c & 0xC0u) != 0x80u) ++count;
+    if (IsUtf8Lead(c)) ++count;
   }
   return count;
 }
@@ -60,9 +62,94 @@ inline WrappedLines WrapModalLines(std::string_view text) {
   WrappedLines out;
   if (text.empty()) return out;
 
+  bool has_non_ascii = false;
+  for (unsigned char c : text) {
+    if (c >= 0xE0u) {
+      has_non_ascii = true;
+      break;
+    }
+  }
+
   const size_t total_cp = Utf8Codepoints(text);
   constexpr size_t kSingleLineMaxCp = 38;
   constexpr size_t kTwoLineMaxCp = 44;
+  if (!has_non_ascii && (total_cp <= kSingleLineMaxCp || text.find(' ') == std::string_view::npos)) {
+    out.lines[0] = text;
+    out.count = 1;
+    return out;
+  }
+  if (has_non_ascii) {
+    // Weighted CJK wrap (~1.0 per CJK char, ~0.6 per ASCII char) without splitting ASCII words.
+    auto utf8_len = [](std::string_view sv, size_t i) -> size_t {
+      const unsigned char b = static_cast<unsigned char>(sv[i]);
+      if (b < 0x80u) return 1;
+      if ((b & 0xE0u) == 0xC0u) return std::min<size_t>(2, sv.size() - i);
+      if ((b & 0xF0u) == 0xE0u) return std::min<size_t>(3, sv.size() - i);
+      return std::min<size_t>(4, sv.size() - i);
+    };
+    auto is_cjk_end_punct = [](std::string_view tok) {
+      return tok == "。" || tok == "？" || tok == "！" || tok == "?" || tok == "!";
+    };
+    auto is_no_line_start = [](std::string_view tok) {
+      return tok == "。" || tok == "、" || tok == "？" || tok == "！" || tok == "）" ||
+             tok == "」" || tok == "』" || tok == "】" || tok == "・" || tok == "." ||
+             tok == "," || tok == "?" || tok == "!" || tok == ")" || tok == ":";
+    };
+    auto span_weight = [&](std::string_view sv) -> double {
+      double w = 0.0;
+      for (size_t i = 0; i < sv.size();) {
+        const size_t n = utf8_len(sv, i);
+        w += (n >= 3) ? 1.0 : 0.6;
+        i += n;
+      }
+      return w;
+    };
+    if (span_weight(text) <= 22.0) {
+      out.lines[0] = text;
+      out.count = 1;
+      return out;
+    }
+    size_t line_start = 0;
+    while (line_start < text.size() && out.count < 4) {
+      while (line_start < text.size() && text[line_start] == ' ') ++line_start;
+      if (line_start >= text.size()) break;
+      if (out.count == 3 || span_weight(text.substr(line_start)) <= 22.0) {
+        out.lines[out.count++] = text.substr(line_start);
+        break;
+      }
+      size_t best_punct = 0;
+      size_t best_break = 0;
+      double cur_w = 0.0;
+      for (size_t i = line_start; i < text.size();) {
+        const size_t n = utf8_len(text, i);
+        const std::string_view tok = text.substr(i, n);
+        cur_w += (n >= 3) ? 1.0 : 0.6;
+        const size_t next = i + n;
+        const bool next_is_ascii_word =
+            (next < text.size() && static_cast<unsigned char>(text[next]) < 0x80u &&
+             text[next] != ' ' && n == 1 && text[i] != ' ');
+        const bool next_no_start =
+            (next < text.size() && is_no_line_start(text.substr(next, utf8_len(text, next))));
+        const bool can_break = (next < text.size()) && !next_is_ascii_word && !next_no_start;
+        if (can_break) {
+          if (cur_w <= 22.0) {
+            best_break = next;
+            if (is_cjk_end_punct(tok) && cur_w >= 8.0) best_punct = next;
+          } else {
+            if (best_break == 0) best_break = next;
+            break;
+          }
+        }
+        i = next;
+      }
+      const size_t split_at = best_punct ? best_punct : (best_break ? best_break : text.size());
+      std::string_view seg = text.substr(line_start, split_at - line_start);
+      while (!seg.empty() && seg.back() == ' ') seg.remove_suffix(1);
+      out.lines[out.count++] = seg;
+      line_start = split_at;
+    }
+    return out;
+  }
   if (total_cp <= kSingleLineMaxCp || text.find(' ') == std::string_view::npos) {
     out.lines[0] = text;
     out.count = 1;
@@ -165,6 +252,7 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   const bool modal = extracting || snap.view == View::kConfirmQuit ||
                      snap.view == View::kConfirmRestart ||
                      snap.view == View::kConfirmLanguageRestart ||
+                     snap.view == View::kConfirmRegionSwitch ||
                      snap.view == View::kConfirmVoiceRestart ||
                      snap.view == View::kConfirmFmvExtract;
   auto register_hit = [&](Box box, int id, int sub) {
@@ -462,24 +550,33 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
     fill({0, 0, width, 720}, Rgba(0, 0, 0, 146));
     const Box dialog{center - 290, 224, center + 290, 496};
     framed(dialog, accent, Rgba(30, 26, 32));
+    const bool is_region_switch = (snap.view == View::kConfirmRegionSwitch);
     const char* modal_title =
         extracting
             ? t.fmv_extracting_title
-            : ((snap.view == View::kConfirmFmvExtract)
-                   ? t.fmv_extract_title
-                   : ((snap.view == View::kConfirmLanguageRestart ||
-                       snap.view == View::kConfirmVoiceRestart)
-                          ? t.lang_restart_title
-                          : (snap.view == View::kConfirmRestart ? t.restart_title : t.quit_title)));
+            : (is_region_switch
+                   ? t.region_switch_title
+                   : ((snap.view == View::kConfirmFmvExtract)
+                          ? t.fmv_extract_title
+                          : ((snap.view == View::kConfirmLanguageRestart ||
+                              snap.view == View::kConfirmVoiceRestart)
+                                 ? t.lang_restart_title
+                                 : (snap.view == View::kConfirmRestart ? t.restart_title
+                                                                       : t.quit_title))));
     const char* modal_body =
         extracting
             ? t.fmv_extracting_body
-            : ((snap.view == View::kConfirmFmvExtract)
-                   ? (snap.base_region == 1 ? t.fmv_extract_en_body : t.fmv_extract_jp_body)
-                   : (snap.view == View::kConfirmVoiceRestart
-                          ? t.voice_restart_body
-                          : (snap.view == View::kConfirmLanguageRestart ? t.lang_restart_body
-                                                                        : t.unsaved_lost)));
+            : (is_region_switch
+                   ? (snap.base_region == 1 ? t.region_switch_to_en_body
+                                            : t.region_switch_to_jp_body)
+                   : ((snap.view == View::kConfirmFmvExtract)
+                          ? (snap.base_region == 1 ? t.fmv_extract_en_body
+                                                   : t.fmv_extract_jp_body)
+                          : (snap.view == View::kConfirmVoiceRestart
+                                 ? t.voice_restart_body
+                                 : (snap.view == View::kConfirmLanguageRestart
+                                        ? t.lang_restart_body
+                                        : t.unsaved_lost))));
     label({dialog.x0 + 24, 244, dialog.x1 - 24, 290}, modal_title, 1.32f, ink, Align::kCenter);
     const Box body_area{dialog.x0 + 24, 298, dialog.x1 - 24, 402};
     const auto wrapped = WrapModalLines(modal_body);
@@ -524,8 +621,10 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
       label({dialog.x0 + 36, 446, dialog.x1 - 36, 474}, progress_label, 0.80f, ink, Align::kCenter);
     } else {
       const Box buttons{dialog.x0 + 36, 416, dialog.x1 - 36, 468};
-      chip(buttons.Column(0, 2, 12), t.yes, kHitQuitYes, 0, false, snap.confirm_quit_yes);
-      chip(buttons.Column(1, 2, 12), t.no, kHitQuitNo, 0, false, !snap.confirm_quit_yes);
+      chip(buttons.Column(0, 2, 12), is_region_switch ? t.switch_and_restart : t.yes,
+           kHitQuitYes, 0, false, snap.confirm_quit_yes);
+      chip(buttons.Column(1, 2, 12), is_region_switch ? t.cancel : t.no,
+           kHitQuitNo, 0, false, !snap.confirm_quit_yes);
     }
   }
 }

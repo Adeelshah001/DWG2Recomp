@@ -8,6 +8,9 @@ using System.Threading;
 internal static class GameSession {
     internal const string RestartVariable="DWG2_RESTART_EVENT";
     internal static void Run(ProcessStartInfo info,TextWriter log,Func<string> getArguments=null) {
+        Run(info,log,getArguments,null);
+    }
+    internal static void Run(ProcessStartInfo info,TextWriter log,Func<string> getArguments,Action<ProcessStartInfo> prepareLaunch) {
         string name="Local\\DWG2-Restart-"+Guid.NewGuid().ToString("N");
         using(var updates=new UpdateService(Launcher.Root))
         using(var restart=new EventWaitHandle(false,EventResetMode.ManualReset,name)) {
@@ -19,6 +22,7 @@ internal static class GameSession {
             updates.Start();
             do {
                 restart.Reset();
+                if(prepareLaunch!=null)prepareLaunch(info);
                 if(getArguments!=null)info.Arguments=getArguments();
                 using(var p=new Process()) {
                     object gate=new object();p.StartInfo=info;

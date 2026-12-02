@@ -86,6 +86,8 @@ def main():
     parser.add_argument('--work', type=Path, help='object directory (default: alongside the output)')
     parser.add_argument('--generated', type=Path,
                         help='optional generated/ directory, only needed if a host header includes it')
+    parser.add_argument('--region', choices=('usa', 'eu', 'jp'), default='usa',
+                        help='target game region (default: usa; eu adds -DDWG2_REGION_EU=1; jp adds -DDWG2_REGION_JP=1)')
     args = parser.parse_args()
 
     clang = args.toolchain.resolve() / 'bin' / 'clang++.exe'
@@ -99,7 +101,8 @@ def main():
             raise SystemExit('missing SDK include directory: ' + str(base))
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    work = (args.work or output.parent / 'host-objects').resolve()
+    default_work = 'host-objects' if args.region == 'usa' else f'host-objects-{args.region}'
+    work = (args.work or output.parent / default_work).resolve()
     if work.is_relative_to(REPO):
         raise SystemExit('choose a work directory outside this repository: generated objects are private')
     work.mkdir(parents=True, exist_ok=True)
@@ -112,7 +115,12 @@ def main():
     # Keep absolute build paths out of the object file so archives from
     # different machines stay comparable.
     prefix = ['-ffile-prefix-map=' + str(REPO / 'src') + '=dwg2-host/src']
-    common = CODEGEN + DEFINES + includes + prefix + [
+    region_defines = []
+    if args.region == 'eu':
+        region_defines = ['-DDWG2_REGION_EU=1']
+    elif args.region == 'jp':
+        region_defines = ['-DDWG2_REGION_JP=1']
+    common = CODEGEN + DEFINES + region_defines + includes + prefix + [
         '-include', 'windows.h',
         '-include', 'rex/platform/exceptions.h',
     ]

@@ -60,7 +60,8 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
       }
     }
     const auto hash=dwg2::atlas::Hash(blocks);
-    if(hash.a==0x44a946c9ce7324edULL&&hash.b==0xd764f0715b061c72ULL) {
+    if((hash.a==0x44a946c9ce7324edULL&&hash.b==0xd764f0715b061c72ULL) ||
+       (hash.a==0xc566bb65c1c5f3f2ULL&&hash.b==0x8bf355447c8ce185ULL)) {
       texture.dwg2_atlas_kind=5;texture.dwg2_original=blocks;
       REXGPU_INFO("DWG2 identified options controller diagram");
     }
@@ -110,6 +111,12 @@ void D3D12TextureCache::Dwg2ApplyAtlas(D3D12Texture& texture) {
   if(controller) {
     if(!dwg2::prompt_packs::ApplyControllerDiagram(
            style,&rex::ui::DecodeImageRGBA,Dwg2PromptRoot(),kb_bindings,kb_alt,pixels))return;
+  } else if(texture.dwg2_atlas_kind==6) {
+    if(!dwg2::atlas::ApplyJpMenuIcons(pixels,width,height,[&](std::vector<uint8_t>& staged) {
+         return dwg2::prompt_packs::ApplyPromptAtlas(
+             staged,width,height,3,style,&rex::ui::DecodeImageRGBA,
+             Dwg2PromptRoot(),kb_bindings,kb_alt,gp_bindings);
+       }))return;
   } else {
     if(!dwg2::prompt_packs::ApplyPromptAtlas(
            pixels,width,height,texture.dwg2_atlas_kind,style,&rex::ui::DecodeImageRGBA,

@@ -41,7 +41,7 @@ try {
         $choice=[Windows.Forms.MessageBox]::Show('The update is ready. Close the game and launcher to install now? Save your progress before choosing Yes. No installs after you quit.','DWG2 Update',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question,[Windows.Forms.MessageBoxDefaultButton]::Button2)
         if($choice -eq [Windows.Forms.DialogResult]::Yes) {
             Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class DWG2UpdateClose {[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);}'
-            foreach($game in (Get-Process -Name dwg2 -ErrorAction SilentlyContinue)) {
+            foreach($game in (Get-Process -Name dwg2,dwg2-jp -ErrorAction SilentlyContinue)) {
                 try {$path=$game.Path} catch {$path=$null}
                 if($path -and $path.StartsWith($target+'\',[StringComparison]::OrdinalIgnoreCase) -and $game.MainWindowHandle -ne [IntPtr]::Zero) {
                     [void][DWG2UpdateClose]::PostMessage($game.MainWindowHandle,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
@@ -81,7 +81,7 @@ try {
         $busy=@(Get-Process -ErrorAction SilentlyContinue | Where-Object {
             try {$path=$_.Path} catch {$path=$null}
             ($path -and $path.StartsWith($target+'\',[StringComparison]::OrdinalIgnoreCase)) -or
-            (!$path -and $_.ProcessName -in @('SETUP_DWG2','DWG2R','START_DWG2','dwg2'))
+            (!$path -and $_.ProcessName -in @('SETUP_DWG2','DWG2R','START_DWG2','dwg2','dwg2-jp'))
         })
         if(!$busy.Count) {break}
         if([DateTime]::UtcNow -ge $deadline) {throw 'The game or launcher is still running after ' + $maxWaitSeconds + ' seconds. Please close it normally and retry the update. The update package is preserved for retry.'}

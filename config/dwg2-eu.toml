@@ -1,0 +1,118 @@
+project_name = "dwg2"
+file_path = "input/default.xex"
+out_directory_path = "generated"
+
+# Original Europe (PAL) release only. Function-boundary metadata; no game content.
+generate_exception_handlers = true
+
+[functions]
+# Split the dynamically dispatched predicate from the preceding tail calls.
+"821B98A0" = { size = 72 }
+"821B98E8" = { size = 24 }
+"823EDBE8" = { size = 248 }
+"82200BA8" = { size = 48 }
+"82200C08" = { size = 48 }
+"82200C38" = { size = 48 }
+"82200C68" = { size = 48 }
+"82200D28" = { size = 48 }
+"82200E78" = { size = 48 }
+"82200EA8" = { size = 48 }
+"82200F08" = { size = 48 }
+"82200F38" = { size = 48 }
+"82200FF8" = { size = 48 }
+"82201058" = { size = 48 }
+"8232E018" = { size = 40 }
+"82437EA0" = { size = 20 }
+"82437F60" = { size = 24 }
+"82437F78" = { size = 24 }
+"824B79C0" = { size = 40 }
+"824B79E8" = { size = 40 }
+"824B7A10" = { size = 40 }
+"82174BB8" = { size = 8 }
+"8217A728" = { size = 8 }
+"822161F8" = { size = 40 }
+"8228D018" = { size = 4 }
+"8229C128" = { size = 28 }
+"82313520" = { size = 8 }
+"8231DAE0" = { size = 8 }
+"82316BB0" = { size = 8 }
+"8231B488" = { size = 8 }
+"82316BB8" = { size = 8 }
+"82316BC8" = { size = 8 }
+"82317118" = { size = 12 }
+"8231DAD8" = { size = 8 }
+"82316B98" = { size = 8 }
+"8231B4A0" = { size = 8 }
+"8231B490" = { size = 8 }
+"82316BA0" = { size = 8 }
+"8231DAB8" = { size = 8 }
+"82316BC0" = { size = 8 }
+"8231DAC0" = { size = 8 }
+"8231DAC8" = { size = 8 }
+"8231DAD0" = { size = 8 }
+"8231F1E0" = { size = 8 }
+"8231F9F0" = { size = 24 }
+"8232F978" = { size = 8 }
+"823C5790" = { size = 4 }
+"823D2E58" = { size = 64 }
+"823D4380" = { size = 64 }
+"823D5840" = { size = 64 }
+"823D5880" = { size = 60 }
+"823D6240" = { size = 52 }
+"823D6318" = { size = 52 }
+"823D6388" = { size = 64 }
+"823D63C8" = { size = 32 }
+"823EDBD0" = { size = 8 }
+"823EF0A0" = { size = 56 }
+"823F1860" = { size = 24 }
+"823F1878" = { size = 24 }
+"823F1890" = { size = 24 }
+"823F1908" = { size = 24 }
+"823F1A80" = { size = 24 }
+"823F1A98" = { size = 4 }
+"823F1AF0" = { size = 4 }
+"823F3738" = { size = 56 }
+"823F3DC8" = { size = 80 }
+"82429DB0" = { size = 24 }
+"82429DC8" = { size = 24 }
+"82444DB8" = { size = 20 }
+"8246DEE8" = { size = 8 }
+"8246EB28" = { size = 16 }
+"8246EB38" = { size = 36 }
+"8246F080" = { size = 8 }
+"824783F0" = { size = 8 }
+"82478408" = { size = 8 }
+"824960D8" = { size = 24 }
+"824960F0" = { size = 24 }
+"82496108" = { size = 24 }
+"82496120" = { size = 24 }
+"82496138" = { size = 24 }
+"82496150" = { size = 24 }
+"82496168" = { size = 24 }
+"82496180" = { size = 24 }
+"824A5278" = { size = 8 }
+"824AD1D8" = { size = 8 }
+"82530AF0" = { size = 8 }
+"82530AF8" = { size = 4 }
+"825324C0" = { size = 52 }
+"82570520" = { size = 12 }
+"825760F0" = { size = 8 }
+"825783D0" = { size = 24 }
+"825783E8" = { size = 8 }
+"82578408" = { size = 8 }
+"82578580" = { size = 32 }
+"825785A0" = { size = 32 }
+"825785C0" = { size = 32 }
+"825785E0" = { size = 32 }
+"82578600" = { size = 32 }
+"82578620" = { size = 32 }
+"82578640" = { size = 32 }
+"82578660" = { size = 32 }
+"82578680" = { size = 32 }
+"825786A0" = { size = 32 }
+"8257F6E8" = { size = 8 }
+
+[[switch_tables]]
+address = 0x8216AEB4
+register = 11
+labels = [0x8216AEDC,0x8216AEF4,0x8216AEDC,0x8216AF0C,0x8216AF24,0x8216AEF4,0x8216AF3C,0x8216AF6C,0x8216AF90]

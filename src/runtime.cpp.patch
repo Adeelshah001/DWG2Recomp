@@ -31,10 +31,10 @@
 +          "\\Device\\Harddisk0\\PartitionAltVoice", iso_path);
 +    } else {
 +      voice_device = std::make_unique<rex::filesystem::HostPathDevice>(
-+          "\\Device\\Harddisk0\\PartitionAltVoice", dwg2::voice::JpAudioRoot(), true);
++          "\\Device\\Harddisk0\\PartitionAltVoice", dwg2::voice::AltVoiceRoot(), true);
 +    }
 +    const auto source_desc =
-+        !iso_path.empty() ? iso_path.string() : dwg2::voice::JpAudioRoot().string();
++        !iso_path.empty() ? iso_path.string() : dwg2::voice::AltVoiceRoot().string();
 +    if (voice_device->Initialize() && file_system_->RegisterDevice(std::move(voice_device))) {
 +      REXLOG_INFO("DWG2 voice language: {} (redirecting data/LINKDATA.ANS from {})",
 +                  active_voice_label, source_desc);

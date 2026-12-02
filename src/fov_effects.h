@@ -1,16 +1,33 @@
 #pragma once
 #include "fov_visibility.h"
+#include "region_addrs.h"
 namespace dwg2::camera {
 enum class FovCallKind { None, TrigHalfAngle, TanHalfAngle, FullAngle };
 constexpr FovCallKind ClassifyFovCaller(uint32_t caller) {
  switch(caller) {
-  case 0x8240F378u: case 0x8240FBA8u: case 0x82410828u: case 0x824123F8u: case 0x8241216Cu:
-  case 0x824109D0u: case 0x82410B2Cu: case 0x82412360u: case 0x82412630u: case 0x82125E70u:
+#if defined(DWG2_REGION_JP)
+  case dwg2::addrs::kFovTrigCaller0: case dwg2::addrs::kFovTrigCaller1:
+  case dwg2::addrs::kFovTrigCaller2: case dwg2::addrs::kFovTrigCaller3:
    return FovCallKind::TrigHalfAngle;
-  case 0x823ED064u: case 0x823A4A18u: case 0x823C90CCu:
+  case dwg2::addrs::kFovTanCaller0:
    return FovCallKind::TanHalfAngle;
-  case 0x823A47F4u:
+  case dwg2::addrs::kFovFullCaller0: case dwg2::addrs::kFovFullCaller1:
+  case dwg2::addrs::kFovFullCaller2: case dwg2::addrs::kFovFullCaller3:
+  case dwg2::addrs::kFovFullCaller4:
    return FovCallKind::FullAngle;
+#else
+  case dwg2::addrs::kFovTrigCaller0: case dwg2::addrs::kFovTrigCaller1:
+  case dwg2::addrs::kFovTrigCaller2: case dwg2::addrs::kFovTrigCaller3:
+  case dwg2::addrs::kFovTrigCaller4: case dwg2::addrs::kFovTrigCaller5:
+  case dwg2::addrs::kFovTrigCaller6: case dwg2::addrs::kFovTrigCaller7:
+  case dwg2::addrs::kFovTrigCaller8: case dwg2::addrs::kFovTrigCaller9:
+   return FovCallKind::TrigHalfAngle;
+  case dwg2::addrs::kFovTanCaller0: case dwg2::addrs::kFovTanCaller1:
+  case dwg2::addrs::kFovTanCaller2:
+   return FovCallKind::TanHalfAngle;
+  case dwg2::addrs::kFovFullCaller0:
+   return FovCallKind::FullAngle;
+#endif
   default: return FovCallKind::None;
  }
 }

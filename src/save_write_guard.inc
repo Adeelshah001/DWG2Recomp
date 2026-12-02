@@ -15,11 +15,11 @@
 // Host hook over the generated weak alias: the always-original generated
 // implementation is kept and still runs; direct and indirect calls both reach
 // this entry.
-extern "C" void __imp__sub_82117B90(PPCContext&,uint8_t*);
-static constexpr uint32_t kDwg2SaveWrittenBytes = 0x826C362C;
-extern "C" void sub_82117B90(PPCContext& ctx,uint8_t* base) {
+extern "C" void DWG2_IMP_SAVE_WRITE_GUARD(PPCContext&,uint8_t*);
+static constexpr uint32_t kDwg2SaveWrittenBytes = dwg2::addrs::kSaveWrittenBytes;
+extern "C" void DWG2_SUB_SAVE_WRITE_GUARD(PPCContext& ctx,uint8_t* base) {
   const uint32_t requested = ctx.r4.u32;
-  __imp__sub_82117B90(ctx,base);
+  DWG2_IMP_SAVE_WRITE_GUARD(ctx,base);
   if (ctx.r3.u32) {
     const uint32_t written = REX_LOAD_U32(kDwg2SaveWrittenBytes);
     if (written != requested) {

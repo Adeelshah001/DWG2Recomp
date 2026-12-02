@@ -25,22 +25,43 @@ function Safe-Path([string]$root,[string]$relative) {
 }
 foreach($process in (Get-Process -ErrorAction SilentlyContinue)) {
     try {$path=$process.Path} catch {$path=$null}
-    if(!$path -and $process.ProcessName -in @('SETUP_DWG2','DWG2R','START_DWG2','dwg2')) {throw 'Cannot verify a running game/launcher location. Close it before updating.'}
+    if(!$path -and $process.ProcessName -in @('SETUP_DWG2','DWG2R','START_DWG2','dwg2','dwg2-jp')) {throw 'Cannot verify a running game/launcher location. Close it before updating.'}
     if($path -and $path.StartsWith($target+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Close the game and launcher before updating.'}
 }
 $manifestPath=Join-Path $packageRoot 'maintenance/update.json'
 if(!(Test-Path -LiteralPath $manifestPath)) {$manifestPath=Join-Path $packageRoot 'update.json'}
 $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if (!$manifest.portableBuild) {throw 'Not a portable launcher update.'}
-$supported='0be3f2e797a31df5d2a231635e4dc5520da36d4b9dbc7b995cf1bd3b0fedb86b'
+$supportedWestern=@(
+    '0be3f2e797a31df5d2a231635e4dc5520da36d4b9dbc7b995cf1bd3b0fedb86b',
+    '2c13d410a2cf2437c0bd58c60ab7074339f88dedb7f5de0f1dbeb1004152963e'
+)
+$supportedJp='80bc641d1eb4735d0b2bbe286585a9adb3a70ceb24982917622c9cf0d2c47d68'
 $xex=Join-Path $target 'game-data\default.xex'
+$xexJp=Join-Path $target 'game-data-jp\default.xex'
+$foundXex=$false
 if(Test-Path -LiteralPath $xex) {
-    if ((Update-Hash $xex) -ne $supported) {throw 'The installed game is not supported. No files changed.'}
-} else {
+    if ((Update-Hash $xex) -notin $supportedWestern) {throw 'The installed game is not supported. No files changed.'}
+    $foundXex=$true
+}
+if(Test-Path -LiteralPath $xexJp) {
+    if ((Update-Hash $xexJp) -ne $supportedJp) {throw 'The installed game is not supported. No files changed.'}
+    $foundXex=$true
+}
+if(!$foundXex) {
     $marker=Join-Path $target 'installed.txt'
     if(!(Test-Path -LiteralPath $marker)) {throw 'Choose your existing installed game folder. For a fresh setup, extract the complete ZIP and run START_DWG2.exe.'}
     $state=@(Get-Content -LiteralPath $marker)
-    if($state.Count -lt 2 -or $state[1] -ne $supported -or !(Test-Path -LiteralPath (Join-Path $target 'bin\dwg2.exe'))) {throw 'Incompatible existing installation.'}
+    $hasValidMarker=$false
+    if($state.Count -ge 2) {
+        foreach($entryHash in $state[1..($state.Count-1)]) {
+            if(($entryHash -in $supportedWestern -and (Test-Path -LiteralPath (Join-Path $target 'bin\dwg2.exe'))) -or
+               ($entryHash -eq $supportedJp -and (Test-Path -LiteralPath (Join-Path $target 'bin\dwg2-jp.exe')))) {
+                $hasValidMarker=$true
+            }
+        }
+    }
+    if(!$hasValidMarker) {throw 'Incompatible existing installation.'}
 }
 $allowed=@('SETUP_DWG2.exe','game/README.txt','maintenance/UpdateProgress.exe','maintenance/legacy-launcher.exe','licenses/host-source.zip','settings.ini','DWG2R.exe','README.txt','licenses/THIRD_PARTY_LICENSE.txt','maintenance/apply-update.ps1','maintenance/apply-portable-update.ps1','maintenance/Apply-DownloadedUpdate.ps1','maintenance/release.json','START_DWG2.exe','READ_ME_FIRST.txt','START_HERE.txt','THIRD_PARTY_LICENSE.txt','TEST_CHECKLIST.md','apply-update.ps1','apply-portable-update.ps1','Apply-DownloadedUpdate.ps1','release.json')
 if($manifest.updateKind -eq 'hostRuntime') {$allowed+=@('bin/rexruntime.dll')}
@@ -70,13 +91,29 @@ if($manifest.compressedPreparation) {
         if(!$seen.ContainsKey($path) -or $seen[$path] -ne $file.sha256) {throw "Missing verified preparation component: $path"}
     }
 }
+function Assert-PreparedSlots([string]$expectedBuildId,[string]$missingError,[string]$mismatchError) {
+    $checked=$false
+    foreach($slot in @(
+        @{Stamp='bin/portable-build.txt';Exe='bin/dwg2.exe';Hashes=$supportedWestern},
+        @{Stamp='bin/portable-build-jp.txt';Exe='bin/dwg2-jp.exe';Hashes=@($supportedJp)}
+    )) {
+        $stampPath=Safe-Path $target $slot.Stamp
+        if(!(Test-Path -LiteralPath $stampPath)) {continue}
+        $checked=$true
+        $stamp=@(Get-Content -LiteralPath $stampPath)
+        $exePath=Safe-Path $target $slot.Exe
+        if($stamp.Count -ne 3 -or $stamp[0] -ne $expectedBuildId -or $stamp[1] -notin $slot.Hashes -or !(Test-Path -LiteralPath $exePath) -or (Update-Hash $exePath) -ne $stamp[2]) {
+            throw $mismatchError
+        }
+    }
+    if(!$checked) {throw $missingError}
+}
 # Runtime-only changes preserve the prepared native executable and native ABI ID.
 if($manifest.updateKind -eq 'hostRuntime') {
-    $native=Safe-Path $target 'bin/dwg2.exe'
     $oldRecipe=Get-Content -LiteralPath (Safe-Path $target 'preparation/build.json') -Raw | ConvertFrom-Json
     $newRecipe=Get-Content -LiteralPath (Safe-Path $packageRoot 'preparation/build.json') -Raw | ConvertFrom-Json
-    $stamp=@(Get-Content -LiteralPath (Safe-Path $target 'bin/portable-build.txt'))
-    if($manifest.nativeCompatibleBuildIds -notcontains $oldRecipe.buildId -or $manifest.nativeBuildId -ne $newRecipe.buildId -or $oldRecipe.buildId -ne $newRecipe.buildId -or $stamp.Count -ne 3 -or $stamp[0] -ne $newRecipe.buildId -or $stamp[1] -ne $supported -or $stamp[2] -ne (Update-Hash $native)) {throw 'Native build identity differs. No files changed.'}
+    if($manifest.nativeCompatibleBuildIds -notcontains $oldRecipe.buildId -or $manifest.nativeBuildId -ne $newRecipe.buildId -or $oldRecipe.buildId -ne $newRecipe.buildId) {throw 'Native build identity differs. No files changed.'}
+    Assert-PreparedSlots $newRecipe.buildId 'Native build identity differs. No files changed.' 'Native build identity differs. No files changed.'
     if(!$seen.ContainsKey('bin/rexruntime.dll')) {throw 'Missing verified host runtime.'}
 }
 # A launcher-only package must preserve the exact installed native recipe.
@@ -90,13 +127,8 @@ if($manifest.updateKind -eq 'launcherOnly') {
            (Update-Hash (Join-Path $target $name)) -ne $seen[$name]) {throw 'Launcher-only update requires the same prepared game components. No files changed.'}
     }
     $recipe=Get-Content -LiteralPath (Join-Path $target 'preparation/build.json') -Raw | ConvertFrom-Json
-    $stampPath=Safe-Path $target 'bin/portable-build.txt'
-    if(!(Test-Path -LiteralPath $stampPath)) {throw 'The prepared game stamp is missing. No files changed.'}
-    $stamp=@(Get-Content -LiteralPath $stampPath)
-    if($stamp.Count -ne 3 -or $stamp[0] -ne $recipe.buildId -or $stamp[1] -ne $supported -or
-       $manifest.nativeBuildId -ne $recipe.buildId -or (Update-Hash (Safe-Path $target 'bin/dwg2.exe')) -ne $stamp[2]) {
-        throw 'The prepared game does not match this launcher-only update. No files changed.'
-    }
+    if($manifest.nativeBuildId -ne $recipe.buildId) {throw 'The prepared game does not match this launcher-only update. No files changed.'}
+    Assert-PreparedSlots $recipe.buildId 'The prepared game stamp is missing. No files changed.' 'The prepared game does not match this launcher-only update. No files changed.'
 }
 $legacyTargets=@()
 if($manifest.packageLayout -ge 4) {

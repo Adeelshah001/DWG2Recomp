@@ -26,8 +26,11 @@ int main(int argc, char** argv) {
   for (auto& symbol : binary.importSymbols())
     metadata << "import\t" << symbol.address << '\t' << symbol.name << '\n';
   metadata.close();
-  if (!bounds || binary.baseAddress() != 0x82000000 ||
-      binary.entryPoint() != 0x822e6738 || binary.imageSize() != 10289152) {
+  const bool valid_entry =
+      (binary.imageSize() == 10289152 &&
+       (binary.entryPoint() == 0x822e6738 || binary.entryPoint() == 0x822e66d0)) ||
+      (binary.imageSize() == 9437184 && binary.entryPoint() == 0x82333628);
+  if (!bounds || binary.baseAddress() != 0x82000000 || !valid_entry) {
     std::cerr << "Loader metadata/bounds gate failed; analysis not started\n";
     return 4;
   }

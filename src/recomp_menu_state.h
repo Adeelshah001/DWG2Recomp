@@ -25,6 +25,7 @@ enum class View {
   kConfirmQuit,
   kConfirmRestart,
   kConfirmLanguageRestart,
+  kConfirmRegionSwitch,
   kConfirmVoiceRestart,
   kConfirmFmvExtract,
   kExtractingFmv,
@@ -208,6 +209,8 @@ struct Actions {
   std::function<int()> fmv_language;
   std::function<bool()> alt_fmv_extracted;
   std::function<int()> language;
+  std::function<bool()> jp_game_available;
+  std::function<bool()> en_game_available;
   std::function<std::string()> version_text;
 };
 
@@ -252,6 +255,8 @@ struct MenuSnapshot {
   int fmv_extract_files_total = 0;
   int language = kLangEnglish;
   int pending_language = kLangEnglish;
+  bool jp_game_available = false;
+  bool en_game_available = true;
   std::string version_text;
 };
 
@@ -325,6 +330,8 @@ struct State {
   int pending_voice_language = 0;
   bool pending_voice_dirty = false;
   bool alt_voice_available = false;
+  bool jp_game_available = false;
+  bool en_game_available = true;
   int active_fmv_language = 0;
   int pending_fmv_language = 0;
   bool pending_fmv_dirty = false;
@@ -412,6 +419,8 @@ inline void SyncLanguageLocked(State& s, const Actions& act) {
   const int base = s.base_region;
   if (act.alt_voice_available) s.alt_voice_available = act.alt_voice_available();
   else if (act.jp_voices_available) s.alt_voice_available = act.jp_voices_available();
+  if (act.jp_game_available) s.jp_game_available = act.jp_game_available();
+  if (act.en_game_available) s.en_game_available = act.en_game_available();
   if (act.voice_language) {
     const int v = (act.voice_language() == 1) ? 1 : 0;
     s.active_voice_language = s.alt_voice_available ? v : base;
@@ -754,6 +763,32 @@ inline Command BuildMainActivateLocked(State& s, int item, const Actions& act,
         s.pending_language = s.active_language;
         return {};
       }
+      if (s.base_region == 0 && target == kLangJapanese) {
+        const bool avail = act.jp_game_available ? act.jp_game_available() : s.jp_game_available;
+        if (!avail) {
+          s.pending_language_dirty = false;
+          s.pending_language = s.active_language;
+          SetToastLocked(s, l10n::Get(s.active_language).toast_jp_game_missing, now_ms);
+          return {};
+        }
+        s.pending_language = target;
+        s.view = View::kConfirmRegionSwitch;
+        s.confirm_quit_yes = false;
+        return {};
+      }
+      if (s.base_region == 1 && target != kLangJapanese) {
+        const bool avail = act.en_game_available ? act.en_game_available() : s.en_game_available;
+        if (!avail) {
+          s.pending_language_dirty = false;
+          s.pending_language = s.active_language;
+          SetToastLocked(s, l10n::Get(s.active_language).toast_en_game_missing, now_ms);
+          return {};
+        }
+        s.pending_language = target;
+        s.view = View::kConfirmRegionSwitch;
+        s.confirm_quit_yes = false;
+        return {};
+      }
       s.pending_language = target;
       s.view = View::kConfirmLanguageRestart;
       s.confirm_quit_yes = false;
@@ -819,7 +854,7 @@ inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& 
       return TriggerFmvToggleLocked(s);
     case kLanguage: {
       const int cur = s.pending_language_dirty ? s.pending_language : s.active_language;
-      s.pending_language = StepChoice(kLanguageOrder, 5, cur, dir, true);
+      s.pending_language = StepChoice(kLanguageOrder, 6, cur, dir, true);
       s.pending_language_dirty = true;
       return {};
     }
@@ -866,11 +901,12 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
   }
 
   if (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-      s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmVoiceRestart ||
-      s.view == View::kConfirmFmvExtract) {
+      s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmRegionSwitch ||
+      s.view == View::kConfirmVoiceRestart || s.view == View::kConfirmFmvExtract) {
     const bool is_fmv_extract = (s.view == View::kConfirmFmvExtract);
     const bool is_voice_restart = (s.view == View::kConfirmVoiceRestart);
-    const bool is_lang_restart = (s.view == View::kConfirmLanguageRestart);
+    const bool is_lang_restart =
+        (s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmRegionSwitch);
     const bool is_restart = (s.view == View::kConfirmRestart);
     const int return_focus =
         is_fmv_extract
@@ -1067,6 +1103,8 @@ inline void SetAudioState(int base_region, int voice_lang, bool alt_voice_avail,
   auto& s = detail::GetState();
   std::lock_guard lock(s.mutex);
   s.base_region = (base_region == 1) ? 1 : 0;
+  if (s.base_region == 1) s.jp_game_available = true;
+  else s.en_game_available = true;
   s.alt_voice_available = alt_voice_avail;
   s.active_voice_language =
       alt_voice_avail ? ((voice_lang == 1) ? 1 : 0) : s.base_region;
@@ -1081,6 +1119,13 @@ inline void SetAudioState(int base_region, int voice_lang, bool alt_voice_avail,
     s.pending_fmv_dirty = false;
     s.pending_fmv_language = s.active_fmv_language;
   }
+}
+
+inline void SetGameAvailability(bool jp_avail, bool en_avail) {
+  auto& s = detail::GetState();
+  std::lock_guard lock(s.mutex);
+  s.jp_game_available = jp_avail;
+  s.en_game_available = en_avail;
 }
 
 inline void SetVoiceState(int voice_lang, bool jp_available) {
@@ -1115,6 +1160,8 @@ inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
     snap.fmv_extract_files_total = s.fmv_extract_files_total;
     snap.language = s.active_language;
     snap.pending_language = s.pending_language_dirty ? s.pending_language : s.active_language;
+    snap.jp_game_available = s.jp_game_available;
+    snap.en_game_available = s.en_game_available;
     snap.wiz_profile = s.wiz_profile;
     snap.wiz_cursor = s.wiz_cursor;
     snap.wiz_scroll = s.wiz_scroll;
@@ -1545,12 +1592,14 @@ inline void HandleMouseMove(float vx, float vy, const Actions& act = {}) {
         } else if (r.id == kHitQuitYes &&
                    (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
                     s.view == View::kConfirmLanguageRestart ||
+                    s.view == View::kConfirmRegionSwitch ||
                     s.view == View::kConfirmVoiceRestart ||
                     s.view == View::kConfirmFmvExtract)) {
           s.confirm_quit_yes = true;
         } else if (r.id == kHitQuitNo &&
                    (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
                     s.view == View::kConfirmLanguageRestart ||
+                    s.view == View::kConfirmRegionSwitch ||
                     s.view == View::kConfirmVoiceRestart ||
                     s.view == View::kConfirmFmvExtract)) {
           s.confirm_quit_yes = false;
@@ -1662,7 +1711,7 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
             if (r.sub == -1 || r.sub == -2) {
               const int cur = s.pending_language_dirty ? s.pending_language : s.active_language;
               const int dir = (r.sub == -1) ? -1 : 1;
-              s.pending_language = detail::StepChoice(kLanguageOrder, 5, cur, dir, true);
+              s.pending_language = detail::StepChoice(kLanguageOrder, 6, cur, dir, true);
               s.pending_language_dirty = true;
             } else if (r.sub == 0) {
               cmd = detail::BuildMainActivateLocked(s, kLanguage, act, 0, now_ms);
@@ -1679,8 +1728,8 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
         case kHitQuitYes:
         case kHitQuitNo:
           if (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-              s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmVoiceRestart ||
-              s.view == View::kConfirmFmvExtract) {
+              s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmRegionSwitch ||
+              s.view == View::kConfirmVoiceRestart || s.view == View::kConfirmFmvExtract) {
             cmd = detail::NavigateLocked(s, 0, r.id == kHitQuitYes ? -1 : 1, true,
                                          false, false, 0, act, now_ms, 0);
           }

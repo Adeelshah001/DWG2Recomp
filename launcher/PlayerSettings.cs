@@ -20,11 +20,31 @@ internal static class PlayerSettings {
   internal static Ini Load(string root){return new Ini(File.ReadAllText(Path.Combine(root,"settings.ini")));}
   internal static int Integer(string root,string section,string key,int fallback,int min,int max){var doc=Load(root);return Number(doc.Get(section,key,fallback.ToString()),min,max,section+"/"+key);}
   internal static string GetString(string root,string section,string key,string fallback){var doc=Load(root);return doc.Get(section,key,fallback);}
-  public static int Language(Ini doc){int lang=Number(doc.Get("general","language","1"),1,6,"general/language");if(lang!=1&&lang!=3&&lang!=4&&lang!=5&&lang!=6)throw new InvalidDataException("Invalid general/language in settings.ini.");return lang;}
+  public static int Language(Ini doc){return Number(doc.Get("general","language","1"),1,6,"general/language");}
   public static int VoiceLanguage(Ini doc){return Number(doc.Get("general","voice_language","-1"),-1,1,"general/voice_language");}
   public static int FmvLanguage(Ini doc){return Number(doc.Get("general","fmv_language","-1"),-1,1,"general/fmv_language");}
   internal static void Validate(Ini doc){Language(doc);VoiceLanguage(doc);FmvLanguage(doc);Number(doc.Get("graphics","resolution_scale","1"),1,3,"resolution_scale");int f=Number(doc.Get("camera","fov_percent","0"),0,100,"fov_percent");if(f%5!=0)throw new InvalidDataException("fov_percent must be a multiple of 5.");int fps=Number(doc.Get("video","presentation_fps","60"),0,120,"presentation_fps");if(fps!=0&&fps!=60&&fps!=120)throw new InvalidDataException("Invalid presentation_fps in settings.ini.");Number(doc.Get("video","vsync","0"),0,1,"vsync");Number(doc.Get("video","fullscreen","0"),0,1,"fullscreen");Number(doc.Get("video","fps_counter","0"),0,1,"fps_counter");Number(doc.Get("video","turbo","0"),0,1,"turbo");Number(doc.Get("prompts","style","0"),0,8,"style");Number(doc.Get("prompts","hud_correction","1"),0,1,"hud_correction");for(int type=0;type<3;type++){Number(doc.Get(Profiles[type],"deadzone","0"),0,50,"deadzone");foreach(string action in Actions)foreach(string suffix in new[]{"",".alternate"}){string value=doc.Get(Profiles[type],action+suffix,"0,0,1,0");var v=value.Split(',').Select(x=>Number(x,Int32.MinValue,Int32.MaxValue,action)).ToArray();if(v.Length!=4||v[0]<0||v[0]>3||(v[0]!=0&&(v[3]<0||v[3]>7||(v[2]!=1&&v[2]!=-1)|| (type==0?(v[0]!=1||v[1]<=0||v[1]>=256):((v[0]!=2||v[1]<0||v[1]>=26)&&(v[0]!=3||v[1]<0||v[1]>=6)||v[3]!=0)))))throw new InvalidDataException("Invalid control binding: "+Profiles[type]+"/"+action+suffix);}}}
-  internal static void Ensure(string root){string path=Path.Combine(root,"settings.ini");if(File.Exists(path)){var existing=Load(root);
+  internal static void Ensure(string root){EnsureInternal(root,null,1);}
+  internal static void ApplyInitialRegionDefaults(string root,string regionId){ApplyInitialRegionDefaults(root,regionId,1);}
+  internal static void ApplyInitialRegionDefaults(string root,string regionId,int language){
+   int westernLang=(language==1||language==3||language==4||language==5||language==6)?language:1;
+   string path=Path.Combine(root,"settings.ini");
+   if(!File.Exists(path)){EnsureInternal(root,regionId,westernLang);return;}
+   var doc=Load(root);
+   if(String.Equals(regionId,"jp",StringComparison.OrdinalIgnoreCase)){
+    if(doc.Get("general","language","")=="2"&&doc.Get("general","voice_language","")=="1"&&doc.Get("general","fmv_language","")=="-1")return;
+    doc.Set("general","language","2");doc.Set("general","voice_language","1");doc.Set("general","fmv_language","-1");
+   }else{
+    string langStr=westernLang.ToString();
+    if(doc.Get("general","language","")==langStr)return;
+    doc.Set("general","language",langStr);
+   }
+   Validate(doc);
+   string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+   File.WriteAllText(temp,doc.ToString(),new UTF8Encoding(false));
+   try{File.Replace(temp,path,null);}finally{if(File.Exists(temp))File.Delete(temp);}
+  }
+  static void EnsureInternal(string root,string initialRegion,int westernLanguage){string path=Path.Combine(root,"settings.ini");if(File.Exists(path)){var existing=Load(root);
    if(existing.Get("graphics","resolution_scale","1")=="15"){
     existing.Set("graphics","resolution_scale","1");Validate(existing);
     string tempScale=path+"."+Guid.NewGuid().ToString("N")+".tmp",backupScale=Path.Combine(root,"user-data","settings-backup",DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-scale-"+Guid.NewGuid().ToString("N"));
@@ -37,6 +57,8 @@ internal static class PlayerSettings {
   old=Path.Combine(root,"video.ini");if(File.Exists(old)){var v=File.ReadAllText(old).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);if(v.Length!=2||v[0]!="DWG2_VIDEO_V1")throw new InvalidDataException("Invalid legacy video.ini; original preserved.");doc.Set("video","vsync",v[1]);}
   old=Path.Combine(root,"prompts.ini");if(File.Exists(old)){var v=File.ReadAllText(old).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);if(v.Length!=2)throw new InvalidDataException("Invalid legacy prompts.ini; original preserved.");doc.Set("prompts","style",v[0]);doc.Set("prompts","hud_correction",v[1]);}
   old=Path.Combine(root,"controls.ini");if(File.Exists(old)){var v=File.ReadAllText(old).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);if(v.Length!=605||v[0]=="DWG2_INPUT"||v[1]=="1")throw new InvalidDataException("Invalid legacy controls.ini; original preserved.");int index=2;foreach(string profile in Profiles){doc.Set(profile,"deadzone",v[index++]);foreach(string action in Actions)foreach(string suffix in new[]{"",".alternate"}){doc.Set(profile,action+suffix,String.Join(",",v.Skip(index).Take(4)));index+=4;}}}
+  if(String.Equals(initialRegion,"jp",StringComparison.OrdinalIgnoreCase)){doc.Set("general","language","2");doc.Set("general","voice_language","1");doc.Set("general","fmv_language","-1");}
+  else if(initialRegion!=null&&westernLanguage!=1){doc.Set("general","language",westernLanguage.ToString());}
   Validate(doc);string temp=path+"."+System.Diagnostics.Process.GetCurrentProcess().Id+".tmp";File.WriteAllText(temp,doc.ToString(),new UTF8Encoding(false));try{File.Move(temp,path);}catch{if(File.Exists(temp))File.Delete(temp);throw;}
   ArchiveLegacy(root);
   }

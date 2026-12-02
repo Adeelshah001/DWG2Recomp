@@ -11,17 +11,18 @@
 namespace dwg2::recomp_menu {
 
 inline constexpr int kLangEnglish = 1;
+inline constexpr int kLangJapanese = 2;
 inline constexpr int kLangGerman = 3;
 inline constexpr int kLangFrench = 4;
 inline constexpr int kLangSpanish = 5;
 inline constexpr int kLangItalian = 6;
 
-inline constexpr int kLanguageOrder[5] = {
-    kLangEnglish, kLangFrench, kLangGerman, kLangItalian, kLangSpanish};
+inline constexpr int kLanguageOrder[6] = {
+    kLangEnglish, kLangFrench, kLangGerman, kLangItalian, kLangSpanish, kLangJapanese};
 
 inline constexpr bool ValidLanguage(int lang) {
-  return lang == kLangEnglish || lang == kLangGerman || lang == kLangFrench ||
-         lang == kLangSpanish || lang == kLangItalian;
+  return lang == kLangEnglish || lang == kLangJapanese || lang == kLangGerman ||
+         lang == kLangFrench || lang == kLangSpanish || lang == kLangItalian;
 }
 
 inline constexpr int NormalizeLanguage(int lang) {
@@ -34,6 +35,7 @@ inline constexpr int LanguageIndex(int lang) {
     case kLangGerman: return 2;
     case kLangItalian: return 3;
     case kLangSpanish: return 4;
+    case kLangJapanese: return 5;
     case kLangEnglish:
     default: return 0;
   }
@@ -45,6 +47,7 @@ inline constexpr const char* LanguageNativeName(int lang) {
     case kLangGerman: return "Deutsch";
     case kLangItalian: return "Italiano";
     case kLangSpanish: return "Español";
+    case kLangJapanese: return "日本語";
     case kLangEnglish:
     default: return "English";
   }
@@ -108,14 +111,19 @@ struct Strings {
   const char* lang_restart_title;
   const char* fmv_extract_title;
   const char* fmv_extracting_title;
+  const char* region_switch_title;
   const char* unsaved_lost;
   const char* lang_restart_body;
   const char* voice_restart_body;
   const char* fmv_extract_jp_body;
   const char* fmv_extract_en_body;
   const char* fmv_extracting_body;
+  const char* region_switch_to_jp_body;
+  const char* region_switch_to_en_body;
   const char* yes;
   const char* no;
+  const char* switch_and_restart;
+  const char* cancel;
 
   const char* wiz_keyboard;
   const char* wiz_press_input;
@@ -157,6 +165,8 @@ struct Strings {
   const char* toast_fmv_usa_iso_missing;
   const char* toast_fmv_extract_ok;
   const char* toast_fmv_extract_err;
+  const char* toast_jp_game_missing;
+  const char* toast_en_game_missing;
 
   const char* bind_unbound;
   const char* bind_button_unknown;
@@ -175,7 +185,7 @@ struct Strings {
   std::array<const char*, dwg2::input::Count> actions;
 };
 
-inline constexpr Strings kTables[5] = {
+inline constexpr Strings kTables[6] = {
     // 0: English (1)
     {
         "Recomp Menu",
@@ -226,14 +236,19 @@ inline constexpr Strings kTables[5] = {
         "Restart Required",
         "FMV Extraction Required",
         "Extracting FMVs...",
+        "Switch Game Version?",
         "Unsaved progress will be lost.",
         "Restart now to apply the new language? Unsaved progress will be lost.",
         "Restart now to apply the new voice language? Unsaved progress will be lost.",
         "Japanese FMVs require extracting ~3.0 GB from the JP ISO. Extract now?",
         "English FMVs require extracting ~2.7 GB from the USA ISO. Extract now?",
         "Please wait. The game is paused until finished.",
+        "Switching to JP installs/launches Gundam Musou 2 (JP text, voices, FMVs). Save files are separate.",
+        "This language installs/launches Dynasty Warriors: Gundam 2. Save files are separate.",
         "Yes",
         "No",
+        "Switch & Restart",
+        "Cancel",
         "Keyboard",
         "Press new input. Esc or B cancels.",
         "Bind: Click / Enter / A     Clear: Del / X     Scroll: Wheel / Arrows / D-Pad",
@@ -273,6 +288,8 @@ inline constexpr Strings kTables[5] = {
         "USA ISO required to extract EN FMVs",
         "FMVs extracted. Restart required to apply.",
         "FMV extraction failed.",
+        "Japan ISO not found in game/ folder.",
+        "USA/EU ISO not found in game/ folder.",
         "Unbound",
         "Button ?",
         "Axis ?",
@@ -346,14 +363,19 @@ inline constexpr Strings kTables[5] = {
         "Redémarrage requis",
         "Extraction vidéo requise",
         "Extraction des vidéos...",
+        "Changer de version ?",
         "La progression non sauvegardée sera perdue.",
         "Redémarrer pour appliquer la langue ? Progrès non sauvé perdu.",
         "Redémarrer pour appliquer les voix ? Progrès non sauvé perdu.",
         "Les vidéos JP demandent ~3.0 Go extraits de l'ISO JP. Extraire ?",
         "Les vidéos EN demandent ~2.7 Go extraits de l'ISO USA. Extraire ?",
         "Veuillez patienter. Le jeu est en pause pendant l'opération.",
+        "Passer en japonais installe/lance Gundam Musou 2 (textes, voix, vidéos JP). Sauvegardes séparées.",
+        "Cette langue installe/lance Dynasty Warriors: Gundam 2. Sauvegardes séparées.",
         "Oui",
         "Non",
+        "Changer et relancer",
+        "Annuler",
         "Clavier",
         "Appuyez sur une touche. Échap ou B annule.",
         "Assigner : Clic / Entrée / A     Effacer : Suppr / X     Défiler : Molette / Flèches",
@@ -393,6 +415,8 @@ inline constexpr Strings kTables[5] = {
         "ISO USA requis pour extraire les vidéos EN",
         "Vidéos extraites. Redémarrage requis.",
         "Échec de l'extraction vidéo.",
+        "ISO japonais introuvable dans game/.",
+        "ISO USA/EU introuvable dans game/.",
         "Non assigné",
         "Bouton ?",
         "Axe ?",
@@ -466,14 +490,19 @@ inline constexpr Strings kTables[5] = {
         "Neustart erforderlich",
         "Video-Extraktion erforderlich",
         "Extrahiere Videos...",
+        "Spielversion wechseln?",
         "Nicht gespeicherter Fortschritt geht verloren.",
         "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
         "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
         "JP-Videos extrahieren ~3.0 GB aus der JP-ISO. Jetzt extrahieren?",
         "EN-Videos extrahieren ~2.7 GB aus der USA-ISO. Jetzt extrahieren?",
         "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
+        "Japanisch installiert/startet Gundam Musou 2 (JP-Text/Ton/Videos). Eigene Speicherstände.",
+        "Diese Sprache installiert/startet Dynasty Warriors: Gundam 2. Eigene Speicherstände.",
         "Ja",
         "Nein",
+        "Wechseln & Neu starten",
+        "Abbrechen",
         "Tastatur",
         "Neue Taste drücken. Esc oder B bricht ab.",
         "Belegen: Klick / Enter / A     Löschen: Entf / X     Scrollen: Rad / Pfeile",
@@ -513,6 +542,8 @@ inline constexpr Strings kTables[5] = {
         "USA-ISO für EN-Videos erforderlich",
         "Videos extrahiert. Neustart erforderlich.",
         "Video-Extraktion fehlgeschlagen.",
+        "Japan-ISO nicht im Ordner game/ gefunden.",
+        "USA/EU-ISO nicht im Ordner game/ gefunden.",
         "Nicht belegt",
         "Taste ?",
         "Achse ?",
@@ -586,14 +617,19 @@ inline constexpr Strings kTables[5] = {
         "Riavvio richiesto",
         "Estrazione filmati richiesta",
         "Estrazione filmati...",
+        "Cambiare versione?",
         "I progressi non salvati andranno persi.",
         "Riavviare per applicare la lingua? I dati non salvati si perdono.",
         "Riavviare per applicare le voci? I dati non salvati si perdono.",
         "I filmati JP richiedono ~3.0 GB estratti dall'ISO JP. Estrarre?",
         "I filmati EN richiedono ~2.7 GB estratti dall'ISO USA. Estrarre?",
         "Attendere. Il gioco è in pausa fino al termine.",
+        "Il giapponese installa/avvia Gundam Musou 2 (testo/voci/video JP). Salvataggi separati.",
+        "Questa lingua installa/avvia Dynasty Warriors: Gundam 2. I salvataggi sono separati.",
         "Sì",
         "No",
+        "Cambia e riavvia",
+        "Annulla",
         "Tastiera",
         "Premi un comando. Esc o B annulla.",
         "Assegna: Clic / Invio / A     Cancella: Canc / X     Scorri: Rotella / Frecce",
@@ -633,6 +669,8 @@ inline constexpr Strings kTables[5] = {
         "ISO USA richiesto per estrarre filmati EN",
         "Filmati estratti. Riavvio richiesto.",
         "Estrazione filmati non riuscita.",
+        "ISO giapponese non trovato in game/.",
+        "ISO USA/EU non trovato in game/.",
         "Non assegnato",
         "Pulsante ?",
         "Asse ?",
@@ -706,14 +744,19 @@ inline constexpr Strings kTables[5] = {
         "Reinicio necesario",
         "Extracción de videos",
         "Extrayendo videos...",
+        "¿Cambiar de versión?",
         "Se perderá el progreso no guardado.",
         "¿Reiniciar para aplicar el idioma? Se perderá lo no guardado.",
         "¿Reiniciar para aplicar las voces? Se perderá lo no guardado.",
         "Los videos JP extraen ~3.0 GB del ISO JP. ¿Extraer ahora?",
         "Los videos EN extraen ~2.7 GB del ISO USA. ¿Extraer ahora?",
         "Espera. El juego está en pausa hasta terminar.",
+        "El japonés instala/inicia Gundam Musou 2 (texto/voz/video JP). Partidas separadas.",
+        "Este idioma instala/inicia Dynasty Warriors: Gundam 2. Las partidas guardadas van aparte.",
         "Sí",
         "No",
+        "Cambiar y reiniciar",
+        "Cancelar",
         "Teclado",
         "Pulsa una entrada. Esc o B cancela.",
         "Asignar: Clic / Enter / A     Borrar: Supr / X     Desplazar: Rueda / Flechas",
@@ -753,6 +796,8 @@ inline constexpr Strings kTables[5] = {
         "ISO USA necesario para extraer videos EN",
         "Videos extraídos. Reinicio necesario.",
         "Error al extraer los videos.",
+        "ISO japonés no encontrado en game/.",
+        "ISO USA/EU no encontrado en game/.",
         "Sin asignar",
         "Botón ?",
         "Eje ?",
@@ -774,6 +819,133 @@ inline constexpr Strings kTables[5] = {
             "Stick izq. Arriba",  "Stick izq. Abajo",   "Stick izq. Izq.",    "Stick izq. Der.",
             "Stick der. Arriba",  "Stick der. Abajo",   "Stick der. Izq.",    "Stick der. Der.",
             "Pantalla completa",  "Menú Recomp",
+        },
+    },
+    // 5: Japanese (2)
+    {
+        "リコンプメニュー",
+        "コントロール設定",
+        "閉じる",
+        "戻る",
+        "ファイル",
+        "画面",
+        "性能",
+        "操作",
+        "言語",
+        "情報",
+        "再起動",
+        "一時停止",
+        "再開",
+        "ゲーム終了",
+        "フルスクリーン",
+        "OFF",
+        "ON",
+        "解像度",
+        "適用中...",
+        "視野角: 標準",
+        "視野角: +",
+        "標準",
+        "+50% (おすすめ)",
+        "フレームレート",
+        "無制限",
+        "60 FPS超は実験的です。ゲーム進行は60 Hzで動作します。",
+        "FPS表示",
+        "垂直同期",
+        "ターボモード (+10%)",
+        "ボタン表示",
+        "自動",
+        "キーボード",
+        "操作設定を開く",
+        "音声言語",
+        "ムービー言語",
+        "英語",
+        "日本語",
+        "言語",
+        "バージョン: ",
+        "不明",
+        "制作: Adeel",
+        "アップデート確認",
+        "十字キー / 方向キー: 選択     A / Enter: 決定     B / Esc: 閉じる",
+        "再起動しますか？",
+        "終了しますか？",
+        "再起動が必要です",
+        "ムービー展開が必要です",
+        "ムービーを展開中...",
+        "ゲームを切り替えますか？",
+        "未保存のデータは失われます。",
+        "新しい言語を適用するため再起動しますか？未保存のデータは失われます。",
+        "新しい音声言語を適用するため再起動しますか？未保存のデータは失われます。",
+        "日本語ムービーにはJP ISOから約3.0 GBの展開が必要です。展開しますか？",
+        "英語ムービーにはUSA ISOから約2.7 GBの展開が必要です。展開しますか？",
+        "しばらくお待ちください。完了までゲームは一時停止します。",
+        "「ガンダム無双2」をインストールして起動。日本語テキスト・音声・ムービーで動作します。セーブデータは別管理です。",
+        "この言語へ切替で「Dynasty Warriors: Gundam 2」をインストール／起動します。セーブデータは別管理です。",
+        "はい",
+        "いいえ",
+        "切替して再起動",
+        "キャンセル",
+        "キーボード",
+        "新しい入力を押してください。EscまたはBで取消。",
+        "設定: クリック / Enter / A     解除: Del / X     移動: ホイール / 十字キー",
+        "入力待ち...",
+        "デッドゾーン: ",
+        "初期設定に戻す",
+        "保存して適用",
+        "キーまたは組み合わせを押してください (Escで取消)。",
+        "ボタン・トリガー・スティックを入力 (Esc/Backで取消)。",
+        "settings.iniを保存できませんでした。",
+        "操作設定を保存して適用しました。",
+        "割り当てを解除しました。保存して適用してください。",
+        "初期設定に戻しました。保存して適用してください。",
+        "割り当てをキャンセルしました。",
+        "割り当てを更新しました。保存して適用してください。",
+        "再起動を使うにはDWG2R.exeから起動してください。",
+        "再起動を要求できませんでした。",
+        "言語を保存しました。DWG2R.exeから再起動してください。",
+        "音声言語を保存しました。DWG2R.exeから再起動してください。",
+        "更新確認にはDWG2R.exeから起動してください。",
+        "更新確認を送信できませんでした。",
+        "アップデートを確認中...",
+        "解像度を変更中です。",
+        "フルスクリーン設定を保存できませんでした。",
+        "視野角設定を保存できませんでした。",
+        "FPS設定を保存できませんでした。",
+        "FPS表示設定を保存できませんでした。",
+        "垂直同期設定を保存できませんでした。",
+        "ターボモードを保存できませんでした。",
+        "ボタン表示設定を保存できませんでした。",
+        "言語設定を保存できませんでした。",
+        "音声言語設定を保存できませんでした。",
+        "ムービー言語設定を保存できませんでした。",
+        "日本語音声がありません: JP ISOが必要です",
+        "英語音声がありません: USA ISOが必要です",
+        "日本語ムービー展開にはJP ISOが必要です",
+        "英語ムービー展開にはUSA ISOが必要です",
+        "ムービー展開完了。適用するには再起動が必要です。",
+        "ムービーの展開に失敗しました。",
+        "game/フォルダにJP ISOが見つかりません。",
+        "game/フォルダにUSA/EU ISOが見つかりません。",
+        "未設定",
+        "ボタン ?",
+        "アナログ ?",
+        "十字キー上",
+        "十字キー下",
+        "十字キー左",
+        "十字キー右",
+        "左スティック X",
+        "左スティック Y",
+        "右スティック X",
+        "右スティック Y",
+        "スペース",
+        "キー ",
+        {
+            "A / ×",            "B / ○",            "X / □",            "Y / △",
+            "LB / L1",          "RB / R1",          "LT / L2",          "RT / R2",
+            "Back / Create",    "Start / Options",  "左スティック押込",  "右スティック押込",
+            "十字キー上",        "十字キー下",        "十字キー左",        "十字キー右",
+            "左スティック上",    "左スティック下",    "左スティック左",    "左スティック右",
+            "右スティック上",    "右スティック下",    "右スティック左",    "右スティック右",
+            "フルスクリーン",    "リコンプメニュー",
         },
     },
 };

@@ -34,5 +34,7 @@ inline constexpr AtlasIdentity fingerprints[]={
  {1024,512,0x0f44143e37e031f9ULL,0x2b80f6f1dde4d7c2ULL,3},
  {1024,512,0x403afa8fff9a0526ULL,0xfe211f8e72d8500dULL,4},
  {1024,512,0xb644b06a3c03c18dULL,0x8f61d496902af152ULL,3},
+ {1024,512,0xd7248cbc1efa5adaULL,0xccb5186b3d6f030dULL,4},
+ {1024,512,0xbd56fc1a82b991eaULL,0x7f4317cf43da4a4dULL,6},
 };
 }

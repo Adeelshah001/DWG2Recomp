@@ -1,15 +1,16 @@
 #pragma once
 #include <cstdint>
+#include "region_addrs.h"
 namespace dwg2::saving {
-inline constexpr uint32_t kResultsSaveCaller = 0x821507DC;
-inline constexpr uint32_t kResultsSaveVtable = 0x82035EC8;
+inline constexpr uint32_t kResultsSaveCaller = dwg2::addrs::kResultsSaveCaller;
+inline constexpr uint32_t kResultsSaveVtable = dwg2::addrs::kResultsSaveVtable;
 
 inline bool IsMissionSaveCaller(uint32_t caller) {
- return caller == kResultsSaveCaller || caller == 0x8227E76C;
+ return caller == kResultsSaveCaller || caller == dwg2::addrs::kMissionSaveCaller;
 }
 
 inline bool IsAutomaticSaveCaller(uint32_t caller) {
- return caller == 0x8216D360 || IsMissionSaveCaller(caller);
+ return caller == dwg2::addrs::kAutoSaveOptionsCaller || IsMissionSaveCaller(caller);
 }
 
 struct Snapshot {
@@ -18,7 +19,7 @@ struct Snapshot {
 };
 inline bool CanSaveFirstSlot(const Snapshot& s) {
  // Dedicated save-screen update entry points; the Options save/load controller
- // (82168934/82168984) and startup/manual load callers remain untouched.
+ // (USA/EU 82168934/82168984, JP 8212670C/8212673C) and load callers remain untouched.
  if(!IsAutomaticSaveCaller(s.caller))return false;
  if(s.mode!=0||s.state!=5||s.ready!=2||!s.buffer)return false;
  if(uint64_t(s.buffer)+0x00334000>0x100000000ULL)return false;

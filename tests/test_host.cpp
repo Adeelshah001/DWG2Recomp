@@ -5,11 +5,15 @@
 #include "camera_control.h"
 #include "camera_refresh.h"
 #include "fov_effects.h"
+#include "region_addrs.h"
 #include "game_ui_assets.h"
 #include "input_config.h"
 #include "keyboard_art.h"
+#include "pc_storage_text.h"
 #include "player_control_settings.h"
 #include "prompt_control.h"
+#include "startup_notice_policy.h"
+#include "ui_atlas.h"
 #if __has_include(<stb_image.h>)
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -24,10 +28,13 @@
 #include "startup_load.h"
 #include "video_control.h"
 #include "voice_control.h"
+#define DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY 1
+#include "window_controls.h"
 #include "xma_synchronization.h"
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -108,16 +115,37 @@ int main() {
       const float x = y / (16.0f / 9.0f);
       return dwg2::camera::ProjectionSample{orig, 16.0f / 9.0f, x, y, 0u};
     };
-    const std::array<uint32_t, 10> trig_callers = {
-      0x8240F378u, 0x8240FBA8u, 0x82410828u, 0x824123F8u, 0x8241216Cu,
-      0x824109D0u, 0x82410B2Cu, 0x82412360u, 0x82412630u, 0x82125E70u,
+#if defined(DWG2_REGION_JP)
+    const std::array<uint32_t, 4> trig_callers = {
+      dwg2::addrs::kFovTrigCaller0, dwg2::addrs::kFovTrigCaller1,
+      dwg2::addrs::kFovTrigCaller2, dwg2::addrs::kFovTrigCaller3,
     };
-    const std::array<uint32_t, 3> tan_callers = {0x823ED064u, 0x823A4A18u, 0x823C90CCu};
+    const std::array<uint32_t, 1> tan_callers = {
+      dwg2::addrs::kFovTanCaller0,
+    };
+    const std::array<uint32_t, 5> full_callers = {
+      dwg2::addrs::kFovFullCaller0, dwg2::addrs::kFovFullCaller1, dwg2::addrs::kFovFullCaller2,
+      dwg2::addrs::kFovFullCaller3, dwg2::addrs::kFovFullCaller4,
+    };
+#else
+    const std::array<uint32_t, 10> trig_callers = {
+      dwg2::addrs::kFovTrigCaller0, dwg2::addrs::kFovTrigCaller1, dwg2::addrs::kFovTrigCaller2,
+      dwg2::addrs::kFovTrigCaller3, dwg2::addrs::kFovTrigCaller4, dwg2::addrs::kFovTrigCaller5,
+      dwg2::addrs::kFovTrigCaller6, dwg2::addrs::kFovTrigCaller7, dwg2::addrs::kFovTrigCaller8,
+      dwg2::addrs::kFovTrigCaller9,
+    };
+    const std::array<uint32_t, 3> tan_callers = {
+      dwg2::addrs::kFovTanCaller0, dwg2::addrs::kFovTanCaller1, dwg2::addrs::kFovTanCaller2,
+    };
+    const std::array<uint32_t, 1> full_callers = {
+      dwg2::addrs::kFovFullCaller0,
+    };
+#endif
     constexpr float kOrig30 = 0.5235988f;
     CHECK(make_sample(kOrig30, 100).x < 1.0f);
     for (uint32_t c : trig_callers) CHECK(dwg2::camera::ClassifyFovCaller(c) == dwg2::camera::FovCallKind::TrigHalfAngle);
     for (uint32_t c : tan_callers) CHECK(dwg2::camera::ClassifyFovCaller(c) == dwg2::camera::FovCallKind::TanHalfAngle);
-    CHECK(dwg2::camera::ClassifyFovCaller(0x823A47F4u) == dwg2::camera::FovCallKind::FullAngle);
+    for (uint32_t c : full_callers) CHECK(dwg2::camera::ClassifyFovCaller(c) == dwg2::camera::FovCallKind::FullAngle);
     CHECK(dwg2::camera::ClassifyFovCaller(0x82000000u) == dwg2::camera::FovCallKind::None);
 
     for (int boost : {50, 100}) {
@@ -138,72 +166,102 @@ int main() {
         CHECK(out == exp_half);
         CHECK(!dwg2::camera::EffectsHalfAngle(s, boost, c, kOrig30 * 0.5f, out));
       }
-      out = 0.0f;
-      CHECK(dwg2::camera::ScaleFovInput(s, boost, 0x823A47F4u, dwg2::camera::FovCallKind::FullAngle, kOrig30, out));
-      CHECK(out == exp_full);
-      CHECK(!dwg2::camera::EffectsHalfAngle(s, boost, 0x823A47F4u, kOrig30, out));
+      for (uint32_t c : full_callers) {
+        out = 0.0f;
+        CHECK(dwg2::camera::ScaleFovInput(s, boost, c, dwg2::camera::FovCallKind::FullAngle, kOrig30, out));
+        CHECK(out == exp_full);
+        CHECK(!dwg2::camera::EffectsHalfAngle(s, boost, c, kOrig30, out));
+      }
     }
 
     const auto s0 = make_sample(kOrig30, 0);
     const auto s100 = make_sample(kOrig30, 100);
     auto s_ortho = s100; s_ortho.mode = 1u;
     float out = 0.0f;
-    CHECK(!dwg2::camera::ScaleFovInput(s0, 0, 0x8240F378u, dwg2::camera::FovCallKind::TrigHalfAngle, kOrig30 * 0.5f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s0, 0, dwg2::addrs::kFovTrigCaller0, dwg2::camera::FovCallKind::TrigHalfAngle, kOrig30 * 0.5f, out));
     CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x82111111u, dwg2::camera::FovCallKind::TrigHalfAngle, kOrig30 * 0.5f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x8240F378u, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x823ED064u, dwg2::camera::FovCallKind::TrigHalfAngle, kOrig30 * 0.5f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x823A47F4u, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s_ortho, 100, 0x823ED064u, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s0, 100, 0x823ED064u, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x823ED064u, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f + 0.01f, out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x823ED064u, dwg2::camera::FovCallKind::TanHalfAngle, std::numeric_limits<float>::quiet_NaN(), out));
-    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, 0x823ED064u, dwg2::camera::FovCallKind::TanHalfAngle, std::numeric_limits<float>::infinity(), out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovTrigCaller0, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TrigHalfAngle, kOrig30 * 0.5f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovFullCaller0, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s_ortho, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s0, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TanHalfAngle, kOrig30 * 0.5f + 0.01f, out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TanHalfAngle, std::numeric_limits<float>::quiet_NaN(), out));
+    CHECK(!dwg2::camera::ScaleFovInput(s100, 100, dwg2::addrs::kFovTanCaller0, dwg2::camera::FovCallKind::TanHalfAngle, std::numeric_limits<float>::infinity(), out));
   }
 
-  // Startup load / automatic save snapshot gate checks.
-  dwg2::startup::LoadSnapshot ls{};
-  ls.caller = 0x82176B00;
-  ls.mode = 2;
-  ls.state = 5;
-  ls.buffer = 0x10000000;
-  ls.magic = 0x00790001;
-  ls.count = 5;
-  ls.stride = 0x000A4000;
-  ls.occupied = 1;
-  ls.data_offset = 64;
-  CHECK(dwg2::startup::CanLoadFirstSlot(ls));
+  // Startup load / automatic save snapshot gate checks (all 3 regions via region_addrs.h).
+  {
+    dwg2::startup::LoadSnapshot ls{};
+    ls.caller = dwg2::addrs::kStartupLoadCaller;
+    ls.mode = 2;
+    ls.state = 5;
+    ls.buffer = 0x10000000;
+    ls.magic = 0x00790001;
+    ls.count = 5;
+    ls.stride = 0x000A4000;
+    ls.occupied = 1;
+    ls.data_offset = 64;
+    CHECK(dwg2::startup::CanLoadFirstSlot(ls));
 
-  dwg2::saving::Snapshot ss{};
-  ss.caller = 0x8227E76C;
-  ss.mode = 0;
-  ss.state = 5;
-  ss.ready = 2;
-  ss.buffer = 0x10000000;
-  ss.magic = 0x00790001;
-  ss.count = 5;
-  ss.stride = 0x000A4000;
-  ss.data_offset = 64;
-  CHECK(dwg2::saving::CanSaveFirstSlot(ss));
-  ss.caller = dwg2::saving::kResultsSaveCaller;
-  CHECK(dwg2::saving::CanSaveFirstSlot(ss));
-  ss.caller = 0x8216D360;
-  CHECK(dwg2::saving::CanSaveFirstSlot(ss) && !dwg2::saving::IsMissionSaveCaller(ss.caller));
-  ss.caller = 0x82168934;
-  CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
-  ss.caller = dwg2::saving::kResultsSaveCaller;
-  ss.magic = 0;
-  CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
-  CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 5));
-  CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 4));
-  CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 1));
-  for (uint32_t state = 1; state <= 7; ++state)
-    CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, state, 5));
-  CHECK(!dwg2::saving::CanStartResultsSave(0, 0, 5));
-  CHECK(dwg2::saving::CanShortenMissionSaveMessage(8, 1, 1));
-  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(7, 1, 1));
-  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(0, 0, 1));
-  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 2, 1));
-  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 1, 0));
+    dwg2::saving::Snapshot ss{};
+    ss.caller = dwg2::addrs::kMissionSaveCaller;
+    ss.mode = 0;
+    ss.state = 5;
+    ss.ready = 2;
+    ss.buffer = 0x10000000;
+    ss.magic = 0x00790001;
+    ss.count = 5;
+    ss.stride = 0x000A4000;
+    ss.data_offset = 64;
+    CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+    ss.caller = dwg2::saving::kResultsSaveCaller;
+    CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+    ss.caller = dwg2::addrs::kAutoSaveOptionsCaller;
+    CHECK(dwg2::saving::CanSaveFirstSlot(ss) && !dwg2::saving::IsMissionSaveCaller(ss.caller));
+    ss.caller = 0x82168934u;
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
+    ss.caller = 0x8212670Cu;
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
+    ss.caller = dwg2::saving::kResultsSaveCaller;
+    ss.magic = 0;
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
+    CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 5));
+    CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 4));
+    CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 1));
+    for (uint32_t state = 1; state <= 7; ++state)
+      CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, state, 5));
+    CHECK(!dwg2::saving::CanStartResultsSave(0, 0, 5));
+    CHECK(dwg2::saving::CanShortenMissionSaveMessage(8, 1, 1));
+    CHECK(!dwg2::saving::CanShortenMissionSaveMessage(7, 1, 1));
+    CHECK(!dwg2::saving::CanShortenMissionSaveMessage(0, 0, 1));
+    CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 2, 1));
+    CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 1, 0));
+
+#if defined(DWG2_REGION_JP)
+    constexpr const char* kJpSystemStorage =
+        "\x83\x56\x83\x58\x83\x65\x83\x80\x83\x58\x83\x67\x83\x8C\x81\x5B\x83\x57";
+    CHECK(dwg2::storage::DisplayText("Xbox360\x83\x6E\x81\x5B\x83\x68\x83\x66\x83\x42\x83\x58\x83\x4E") ==
+          kJpSystemStorage);
+    CHECK(dwg2::storage::DisplayText("Xbox360\x83\x81\x83\x82\x83\x8A\x81\x5B\x83\x86\x83\x6A\x83\x62\x83\x67") ==
+          kJpSystemStorage);
+    CHECK(dwg2::storage::DisplayText(
+              "DEVICE\n\x82\xF0\x83\x60\x83\x46\x83\x62\x83\x4E\x92\x86\x82\xC5\x82\xB7") ==
+          std::string(kJpSystemStorage) +
+              "\n\x82\xF0\x83\x60\x83\x46\x83\x62\x83\x4E\x92\x86\x82\xC5\x82\xB7");
+    CHECK(dwg2::startup::AdvanceStorageNotice(
+        dwg2::addrs::kStartupLoadCaller, 2, 1, dwg2::startup::kStartupStorageNoticePrefix));
+    CHECK(!dwg2::startup::AdvanceStorageNotice(
+        dwg2::addrs::kMissionSaveCaller, 2, 1, dwg2::startup::kStartupStorageNoticePrefix));
+#else
+    CHECK(dwg2::storage::DisplayText("Xbox 360 Hard Drive") == "System Storage");
+    CHECK(dwg2::storage::DisplayText("Checking the DEVICE...") == "Checking system storage...");
+    CHECK(dwg2::startup::AdvanceStorageNotice(
+        dwg2::addrs::kStartupLoadCaller, 2, 1, dwg2::startup::kStartupStorageNoticePrefix));
+    CHECK(!dwg2::startup::AdvanceStorageNotice(
+        dwg2::addrs::kMissionSaveCaller, 2, 1, dwg2::startup::kStartupStorageNoticePrefix));
+#endif
+  }
 
   // XMA2 packet offset bounds and 3-stream interleaved skip traversal checks.
   CHECK(!dwg2::xma::HasFrameStart(31));
@@ -378,6 +436,43 @@ int main() {
     CHECK(has_nonzero_alpha(kb_k3, 1024, 705, 165, 28, 27));
     std::vector<uint8_t> kb_k5(131072, 0);
     CHECK(dwg2::prompt_packs::ApplyControllerDiagram(dwg2::prompts::kKeyboard, decode_png, {}, remap_kb, def_kb_alt, kb_k5));
+
+    // JP button prompt atlas: fingerprints (kind=4 shoulders, kind=6 menu icons),
+    // ApplyJpMenuIcons remapping all 17 JP slots, and JP controller diagram BC3.
+    {
+      std::vector<uint8_t> jp_icons(1024u * 512u * 4u, 0);
+      for (int st : {1, 2, 3, 4, 5, 6, 7, 8}) {
+        auto buf = jp_icons;
+        CHECK(dwg2::atlas::ApplyJpMenuIcons(buf, 1024, 512, [&](std::vector<uint8_t>& staged) {
+          return dwg2::prompt_packs::ApplyPromptAtlas(
+              staged, 1024, 512, 3, st, decode_png, {}, def_kb, def_kb_alt, def_gp);
+        }));
+        if (st != 1) {
+          // Verify JP a (381,291), start (97,329), and style-specific static icons.
+          CHECK(has_nonzero_alpha(buf, 1024, 381, 291, 28, 27));
+          CHECK(has_nonzero_alpha(buf, 1024, 97, 329, 53, 27));
+          if (st == 2 || st == 3 || st == 6 || st == 7 || st == 8) {
+            CHECK(has_nonzero_alpha(buf, 1024, 269, 260, 26, 28));
+          }
+          if (st == 3) {
+            CHECK(has_nonzero_alpha(buf, 1024, 609, 205, 28, 27));
+            CHECK(has_nonzero_alpha(buf, 1024, 953, 77, 28, 27));
+          }
+          // Ensure USA-only coordinates remain untouched in JP buffer.
+          CHECK(!has_nonzero_alpha(buf, 1024, 297, 249, 28, 27));
+        }
+      }
+      // Xbox 360 style=1 remapping (A -> LB, X -> unbound) preserves & swaps native JP icons.
+      auto buf_xb = jp_icons;
+      buf_xb[(size_t(295) * 1024 + 330) * 4 + 3] = 222; // pixel inside JP LB (326,293,26,21)
+      buf_xb[(size_t(85) * 1024 + 905) * 4 + 3] = 211;  // pixel inside JP X (901,81,28,27)
+      CHECK(dwg2::atlas::ApplyJpMenuIcons(buf_xb, 1024, 512, [&](std::vector<uint8_t>& staged) {
+        return dwg2::prompt_packs::ApplyPromptAtlas(
+            staged, 1024, 512, 3, dwg2::prompts::kXbox360, decode_png, {}, def_kb, def_kb_alt, remap_gp);
+      }));
+      CHECK(has_nonzero_alpha(buf_xb, 1024, 381, 291, 28, 27));   // A received LB
+      CHECK(!has_nonzero_alpha(buf_xb, 1024, 901, 81, 28, 27));   // Unbound X cleared
+    }
   }
 #endif
 
@@ -436,6 +531,35 @@ int main() {
     CHECK(!dwg2::ui_assets::ParseLinkdataG1t(g1t, 0, 1, parsed));
     g1t[0] = 'X';
     CHECK(!dwg2::ui_assets::ParseLinkdataG1t(g1t, 0, 0, parsed));
+
+    // fmt == 0 (big-endian A8R8G8B8 -> RGBA8) parsing check.
+    {
+      std::vector<uint8_t> g1t_argb(28 + 4 + 8 + 4 * 4 * 4, 0);
+      std::memcpy(g1t_argb.data(), "G1TG0050", 8);
+      auto put_be = [&](size_t off, uint32_t v) {
+        g1t_argb[off + 0] = uint8_t(v >> 24);
+        g1t_argb[off + 1] = uint8_t(v >> 16);
+        g1t_argb[off + 2] = uint8_t(v >> 8);
+        g1t_argb[off + 3] = uint8_t(v);
+      };
+      put_be(8, uint32_t(g1t_argb.size()));
+      put_be(12, 28);
+      put_be(16, 1);
+      put_be(28, 4);
+      g1t_argb[32 + 1] = 0;    // fmt = A8R8G8B8 BE
+      g1t_argb[32 + 2] = 0x22; // 4x4
+      for (size_t i = 0; i < 16; ++i) {
+        g1t_argb[40 + i * 4 + 0] = 0x80; // A
+        g1t_argb[40 + i * 4 + 1] = 0x11; // R
+        g1t_argb[40 + i * 4 + 2] = 0x22; // G
+        g1t_argb[40 + i * 4 + 3] = 0x33; // B
+      }
+      dwg2::ui_assets::Image argb_img;
+      CHECK(dwg2::ui_assets::ParseLinkdataG1t(g1t_argb, 0, 0, argb_img));
+      CHECK(argb_img.width == 4 && argb_img.height == 4 && argb_img.rgba.size() == 64);
+      CHECK(argb_img.rgba[0] == 0x11 && argb_img.rgba[1] == 0x22 &&
+            argb_img.rgba[2] == 0x33 && argb_img.rgba[3] == 0x80);
+    }
 
     const auto missing = std::filesystem::temp_directory_path() / L"dwg2_missing_linkdata_test.bns";
     std::error_code ec;
@@ -553,7 +677,8 @@ int main() {
     const std::array<dwg2::input::Profile, 3> saved_profiles = {
         dwg2::input::Get(0), dwg2::input::Get(1), dwg2::input::Get(2)};
     bool m_paused = false, m_full = false, m_fps_cnt = false, m_vsync = false, m_turbo = false,
-         m_quit = false, m_jp_avail = false, m_alt_fmv_extracted = false, m_extract_should_fail = false;
+         m_quit = false, m_jp_avail = false, m_alt_fmv_extracted = false, m_extract_should_fail = false,
+         m_jp_game_avail = false, m_en_game_avail = true;
     int m_res = 1, m_fov = 0, m_fps = 60, m_prompts = 0, m_base_region = 0, m_voice = 0,
         m_fmv = 0, m_lang = 1, m_save_calls = 0, m_restarts = 0, m_voice_restarts = 0,
         m_fmv_live_calls = 0, m_fmv_extract_calls = 0, m_lang_restarts = 0,
@@ -618,6 +743,8 @@ int main() {
     act.fmv_language = [&]() { return m_fmv; };
     act.alt_fmv_extracted = [&]() { return m_alt_fmv_extracted; };
     act.language = [&]() { return m_lang; };
+    act.jp_game_available = [&]() { return m_jp_game_avail; };
+    act.en_game_available = [&]() { return m_en_game_avail; };
 
     CHECK(dwg2::recomp_menu::kMainItemCount == 16);
     CHECK(dwg2::recomp_menu::kMainRowCount == 14);
@@ -969,14 +1096,63 @@ int main() {
     while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kLanguage) kb_tap(40);
     kb_tap(13);  // Unchanged language (1 == 1) -> stays in kMain
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
-    for (int expected_lang : {4, 3, 6, 5, 1}) {
+    for (int expected_lang : {4, 3, 6, 5, 2, 1}) {
       kb_tap(39);
       CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == expected_lang);
       CHECK(m_lang == 1 && m_lang_restarts == 0);
     }
     kb_tap(13);  // Wrapped back to 1 (unchanged) -> stays in kMain
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
-    kb_tap(37);  // Wrap left 1 -> 5
+    // EN base -> Japanese (2): when JP game unavailable, shows toast and stays in kMain.
+    m_jp_game_avail = false;
+    kb_tap(37);  // Wrap left 1 -> 2 (Japanese)
+    CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 2);
+    kb_tap(13);  // Unavailable -> toast, reverts pending_language
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_language == 1);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).toast ==
+          dwg2::recomp_menu::l10n::Get(1).toast_jp_game_missing);
+    CHECK(m_lang_restarts == 0);
+    // When JP game IS available: opens View::kConfirmRegionSwitch (default Cancel); Cancel reverts, Confirm applies 2.
+    m_jp_game_avail = true;
+    kb_tap(37);  // 1 -> 2
+    CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 2);
+    kb_tap(13);
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmRegionSwitch &&
+          !dwg2::recomp_menu::Snapshot(act).confirm_quit_yes);
+    kb_tap(13);  // Cancel -> reverts
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 1 && m_lang_restarts == 0);
+    kb_tap(37);  // 1 -> 2
+    kb_tap(13);  // Open kConfirmRegionSwitch
+    kb_tap(37);  // Left -> Switch & Restart
+    CHECK(dwg2::recomp_menu::Snapshot(act).confirm_quit_yes);
+    kb_tap(13);  // Confirm -> switches to 2
+    CHECK(m_lang == 2 && m_lang_restarts == 1);
+    // Reverse direction: JP base -> English (1): unavailable shows Japanese toast; available opens kConfirmRegionSwitch.
+    m_base_region = 1;
+    m_en_game_avail = false;
+    dwg2::recomp_menu::SetAudioState(1, 1, false, 1, false);
+    dwg2::recomp_menu::SetGameAvailability(true, false);
+    kb_tap(39);  // 2 -> 1
+    CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 1);
+    kb_tap(13);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).toast ==
+          dwg2::recomp_menu::l10n::Get(2).toast_en_game_missing);
+    m_en_game_avail = true;
+    kb_tap(39);  // 2 -> 1
+    kb_tap(13);
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmRegionSwitch);
+    kb_tap(37);
+    kb_tap(13);
+    CHECK(m_lang == 1 && m_lang_restarts == 2);
+    // Restore EN base for remaining same-region language modal checks.
+    m_base_region = 0;
+    m_lang = 1;
+    dwg2::recomp_menu::SetAudioState(0, 0, true, 0, false);
+    kb_tap(37);  // Wrap left 1 -> 2
+    kb_tap(37);  // 2 -> 5
     CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 5);
     kb_tap(13);  // Confirm -> Restart Required modal (default No)
     {
@@ -984,7 +1160,7 @@ int main() {
       CHECK(lsnap.view == dwg2::recomp_menu::View::kConfirmLanguageRestart && !lsnap.confirm_quit_yes);
     }
     kb_tap(13);  // Confirm No -> returns to kMain, reverts pending_language
-    CHECK(m_lang_restarts == 0 && m_lang == 1);
+    CHECK(m_lang_restarts == 2 && m_lang == 1);
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
     CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 1);
     kb_tap(39);  // 1 -> 4
@@ -992,14 +1168,14 @@ int main() {
     CHECK(dwg2::recomp_menu::Snapshot(act).pending_language == 3);
     kb_tap(13);  // Open modal
     kb_tap(27);  // Esc -> cancels & reverts
-    CHECK(m_lang_restarts == 0 && dwg2::recomp_menu::Snapshot(act).pending_language == 1);
+    CHECK(m_lang_restarts == 2 && dwg2::recomp_menu::Snapshot(act).pending_language == 1);
     kb_tap(39);  // 1 -> 4
     kb_tap(39);  // 4 -> 3
     kb_tap(13);  // Open modal
     kb_tap(37);  // Left -> Yes
     CHECK(dwg2::recomp_menu::Snapshot(act).confirm_quit_yes);
     kb_tap(13);  // Confirm Yes -> applies language 3 & triggers restart
-    CHECK(m_lang == 3 && m_lang_restarts == 1);
+    CHECK(m_lang == 3 && m_lang_restarts == 3);
     m_lang = 1;  // Reset for remaining English toast checks below.
     dwg2::recomp_menu::SetOpen(false);
     dwg2::recomp_menu::SetOpen(true, false);
@@ -1362,14 +1538,14 @@ int main() {
     const auto lang_yes = modal_hits.front();
     CHECK(dwg2::recomp_menu::HandleMouseDown(
         (lang_yes.x0 + lang_yes.x1) / 2, (lang_yes.y0 + lang_yes.y1) / 2, act, now));
-    CHECK(m_lang == 4 && m_lang_restarts == 2);
+    CHECK(m_lang == 4 && m_lang_restarts == 4);
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
 
     dwg2::recomp_menu::SetOpen(false);
     for (int i = 0; i < 3; ++i) dwg2::input::Set(i, saved_profiles[i]);
   }
 
-  // Layout and hit bounds for small, 16:10, 4:3, 4K, ultrawide and portrait windows across all 5
+  // Layout and hit bounds for small, 16:10, 4:3, 4K, ultrawide and portrait windows across all 6
   // languages and main scroll offsets (top, middle, bottom).
   {
     using namespace dwg2::recomp_menu;
@@ -1391,8 +1567,13 @@ int main() {
         std::pair{1600, 1200}, std::pair{3840, 2160}, std::pair{3440, 1440},
         std::pair{3840, 1080}, std::pair{800, 1000},
     };
-    // WrapModalLines: short Quit/Restart body stays 1 line; long localized bodies wrap whole
-    // words onto 2-3 lines without dropping text.
+    auto strip_spaces = [](std::string_view sv) {
+      std::string out;
+      for (char ch : sv) if (ch != ' ') out.push_back(ch);
+      return out;
+    };
+    // WrapModalLines: short Quit/Restart body stays 1 line; long localized bodies wrap
+    // cleanly onto 1-3 lines without dropping text.
     {
       const auto join_lines = [](const WrappedLines& w) {
         std::string joined;
@@ -1408,10 +1589,15 @@ int main() {
         const auto& lt = l10n::Get(lang);
         for (const char* body :
              {lt.unsaved_lost, lt.lang_restart_body, lt.voice_restart_body,
-              lt.fmv_extract_jp_body, lt.fmv_extract_en_body, lt.fmv_extracting_body}) {
+              lt.fmv_extract_jp_body, lt.fmv_extract_en_body, lt.fmv_extracting_body,
+              lt.region_switch_to_jp_body, lt.region_switch_to_en_body}) {
           const auto w = WrapModalLines(body);
-          CHECK(w.count >= 1 && w.count <= 3);
-          CHECK(join_lines(w) == body);
+          CHECK(w.count >= 1 && w.count <= 4);
+          if (body == lt.region_switch_to_jp_body || body == lt.region_switch_to_en_body) {
+            CHECK(w.count <= 3);
+          }
+          if (lang == kLangJapanese) CHECK(strip_spaces(join_lines(w)) == strip_spaces(body));
+          else CHECK(join_lines(w) == body);
           for (int i = 0; i < w.count; ++i) {
             CHECK(!w.lines[i].empty() && w.lines[i].front() != ' ' && w.lines[i].back() != ' ');
           }
@@ -1421,18 +1607,23 @@ int main() {
 
     for (int lang : kLanguageOrder) {
       const auto& t = l10n::Get(lang);
-      for (const char* extra_str : {t.voice_language_label, t.fmv_language_label, t.voice_english,
-                                    t.voice_japanese, t.voice_restart_body, t.fmv_extract_title,
-                                    t.fmv_extracting_title, t.fmv_extract_jp_body,
-                                    t.fmv_extract_en_body, t.fmv_extracting_body,
-                                    t.toast_voice_saved_no_launcher, t.toast_save_voice_err,
-                                    t.toast_save_fmv_err, t.toast_jp_voices_missing,
-                                    t.toast_en_voices_missing, t.toast_fmv_jp_iso_missing,
-                                    t.toast_fmv_usa_iso_missing, t.toast_fmv_extract_ok,
-                                    t.toast_fmv_extract_err}) {
-        std::string_view sv(extra_str);
-        for (size_t i = 0; i < sv.size();) {
-          CHECK(pack.HasGlyph(dwg2::ui_assets::NextUtf8Codepoint(sv, i)));
+      if (lang != kLangJapanese) {
+        for (const char* extra_str : {t.voice_language_label, t.fmv_language_label, t.voice_english,
+                                      t.voice_japanese, t.voice_restart_body, t.fmv_extract_title,
+                                      t.fmv_extracting_title, t.fmv_extract_jp_body,
+                                      t.fmv_extract_en_body, t.fmv_extracting_body,
+                                      t.region_switch_title, t.region_switch_to_jp_body,
+                                      t.region_switch_to_en_body, t.switch_and_restart, t.cancel,
+                                      t.toast_voice_saved_no_launcher, t.toast_save_voice_err,
+                                      t.toast_save_fmv_err, t.toast_jp_voices_missing,
+                                      t.toast_en_voices_missing, t.toast_fmv_jp_iso_missing,
+                                      t.toast_fmv_usa_iso_missing, t.toast_fmv_extract_ok,
+                                      t.toast_fmv_extract_err, t.toast_jp_game_missing,
+                                      t.toast_en_game_missing}) {
+          std::string_view sv(extra_str);
+          for (size_t i = 0; i < sv.size();) {
+            CHECK(pack.HasGlyph(dwg2::ui_assets::NextUtf8Codepoint(sv, i)));
+          }
         }
       }
       snap.language = lang;
@@ -1453,9 +1644,13 @@ int main() {
         auto vp = ComputeViewport(float(width), float(height));
         for (const auto view : {View::kMain, View::kControlsWizard, View::kConfirmRestart,
                                 View::kConfirmQuit, View::kConfirmLanguageRestart,
-                                View::kConfirmVoiceRestart, View::kConfirmFmvExtract,
-                                View::kExtractingFmv}) {
-          snap.base_region = (view == View::kConfirmFmvExtract && (width % 3 == 0)) ? 1 : 0;
+                                View::kConfirmRegionSwitch, View::kConfirmVoiceRestart,
+                                View::kConfirmFmvExtract, View::kExtractingFmv}) {
+          snap.base_region =
+              ((view == View::kConfirmFmvExtract || view == View::kConfirmRegionSwitch) &&
+               (width % 3 == 0))
+                  ? 1
+                  : 0;
           snap.view = view;
           const int max_scroll = (view == View::kMain) ? MaxMainScroll() : 0;
           for (int sc = 0; sc <= max_scroll; ++sc) {
@@ -1465,17 +1660,23 @@ int main() {
                 (LastVisibleMainRow(snap.main_scroll) == kMainRowCount - 1);
             const bool is_modal =
                 view == View::kConfirmRestart || view == View::kConfirmQuit ||
-                view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart ||
-                view == View::kConfirmFmvExtract || view == View::kExtractingFmv;
+                view == View::kConfirmLanguageRestart || view == View::kConfirmRegionSwitch ||
+                view == View::kConfirmVoiceRestart || view == View::kConfirmFmvExtract ||
+                view == View::kExtractingFmv;
             const char* expected_modal_body =
                 (view == View::kExtractingFmv)
                     ? t.fmv_extracting_body
-                    : ((view == View::kConfirmFmvExtract)
-                           ? (snap.base_region == 1 ? t.fmv_extract_en_body : t.fmv_extract_jp_body)
-                           : (view == View::kConfirmVoiceRestart
-                                  ? t.voice_restart_body
-                                  : (view == View::kConfirmLanguageRestart ? t.lang_restart_body
-                                                                           : t.unsaved_lost)));
+                    : ((view == View::kConfirmRegionSwitch)
+                           ? (snap.base_region == 1 ? t.region_switch_to_en_body
+                                                    : t.region_switch_to_jp_body)
+                           : ((view == View::kConfirmFmvExtract)
+                                  ? (snap.base_region == 1 ? t.fmv_extract_en_body
+                                                           : t.fmv_extract_jp_body)
+                                  : (view == View::kConfirmVoiceRestart
+                                         ? t.voice_restart_body
+                                         : (view == View::kConfirmLanguageRestart
+                                                ? t.lang_restart_body
+                                                : t.unsaved_lost))));
             std::vector<Box> text_slots;
             std::vector<HitRect> hits;
             std::string modal_body_joined;
@@ -1515,7 +1716,7 @@ int main() {
               float advance = 0;
               for (size_t i = 0; i < label.size();) {
                 const uint32_t cp = dwg2::ui_assets::NextUtf8Codepoint(label, i);
-                require(pack.HasGlyph(cp));
+                if (lang != kLangJapanese) require(pack.HasGlyph(cp));
                 advance += pack.GlyphForCodepoint(cp).advance;
               }
               const auto place = PlaceText(box, advance, size, align);
@@ -1544,6 +1745,7 @@ int main() {
                   (view == View::kConfirmQuit && label == t.quit_title) ||
                   ((view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart) &&
                    label == t.lang_restart_title) ||
+                  (view == View::kConfirmRegionSwitch && label == t.region_switch_title) ||
                   (view == View::kConfirmFmvExtract && label == t.fmv_extract_title) ||
                   (view == View::kExtractingFmv && label == t.fmv_extracting_title);
               if (view == View::kMain && label == t.made_by) expected_blurb_visible = true;
@@ -1564,7 +1766,8 @@ int main() {
             CHECK(expected_blurb_visible == expect_about);
             CHECK(expected_version_visible == expect_about);
             if (is_modal) {
-              CHECK(modal_body_joined == expected_modal_body);
+              if (lang == kLangJapanese) CHECK(strip_spaces(modal_body_joined) == strip_spaces(expected_modal_body));
+              else CHECK(modal_body_joined == expected_modal_body);
             }
             if (view == View::kExtractingFmv) {
               CHECK(saw_progress_label);
@@ -1591,8 +1794,8 @@ int main() {
               }
             }
             if (view == View::kConfirmRestart || view == View::kConfirmQuit ||
-                view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart ||
-                view == View::kConfirmFmvExtract) {
+                view == View::kConfirmLanguageRestart || view == View::kConfirmRegionSwitch ||
+                view == View::kConfirmVoiceRestart || view == View::kConfirmFmvExtract) {
               CHECK(hits.size() == 2 && hits[0].id == kHitQuitYes && hits[1].id == kHitQuitNo);
             }
           }
@@ -1871,7 +2074,361 @@ int main() {
       CHECK(snap.toast == l10n::Get(1).toast_fmv_extract_ok);
       SetOpen(false);
     }
+
+    // Symmetric dual-slot voice/FMV detection, DWG2_GAME_DATA_ROOT priority, and Jp/EnGameAvailable.
+    {
+      const auto slot_root = root / "dual_slot";
+      const auto gd = slot_root / "game-data";
+      const auto gd_jp = slot_root / "game-data-jp";
+      std::filesystem::create_directories(gd / "data", ec);
+      std::filesystem::create_directories(gd_jp / "data", ec);
+      std::filesystem::create_directories(gd_jp / "Res" / "Movie", ec);
+      {
+        auto en_ans = ans;
+        en_ans[0] = 0x00u; en_ans[1] = 0x00u; en_ans[2] = 0x1Eu; en_ans[3] = 0xDEu;
+        en_ans[8192 + 4] = 0x0Cu; en_ans[8192 + 5] = 0x11u;
+        en_ans[8192 + 6] = 0x0Au; en_ans[8192 + 7] = 0x23u;
+        std::ofstream out(gd / "data" / "LINKDATA.ANS", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(en_ans.data()), std::streamsize(en_ans.size()));
+      }
+      {
+        auto jp_ans = ans;
+        jp_ans[0] = 0x00u; jp_ans[1] = 0x00u; jp_ans[2] = 0x1Eu; jp_ans[3] = 0xDEu;
+        jp_ans[8192 + 4] = 0x0Au; jp_ans[8192 + 5] = 0x03u;
+        jp_ans[8192 + 6] = 0x13u; jp_ans[8192 + 7] = 0x1Du;
+        std::ofstream out(gd_jp / "data" / "LINKDATA.ANS", std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(jp_ans.data()), std::streamsize(jp_ans.size()));
+      }
+      {
+        std::ofstream wmv(gd_jp / "Res" / "Movie" / "OP01.wmv", std::ios::binary | std::ios::trunc);
+        wmv << "WMV";
+      }
+      {
+        std::ofstream xex(gd / "default.xex", std::ios::binary | std::ios::trunc);
+        xex << "XEX2";
+      }
+      {
+        std::ofstream xex(gd_jp / "default.xex", std::ios::binary | std::ios::trunc);
+        xex << "XEX2";
+      }
+      SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", nullptr);
+      CHECK(dwg2::voice::DetectBaseRegion(slot_root) == dwg2::voice::kEnglish);
+      dwg2::voice::Configure(dwg2::voice::kJapanese, slot_root, dwg2::voice::kJapanese);
+      CHECK(dwg2::voice::AltVoiceAvailable() && dwg2::voice::AltVoiceRoot() == gd_jp);
+      CHECK(dwg2::voice::ShouldRedirectVoice());
+      CHECK(dwg2::voice::AltFmvExtracted() && dwg2::voice::AltMoviesRoot() == gd_jp);
+      CHECK(dwg2::voice::ShouldRedirectFmv());
+      CHECK(dwg2::voice::JpGameAvailable() && dwg2::voice::EnGameAvailable());
+
+      // DWG2_GAME_DATA_ROOT pointing at game-data-jp/ overrides game-data/ for both base region and BNS lookup.
+      SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", gd_jp.c_str());
+      CHECK(dwg2::voice::DetectBaseRegion(slot_root) == dwg2::voice::kJapanese);
+      dwg2::voice::Configure(dwg2::voice::kEnglish, slot_root, dwg2::voice::kFmvAuto);
+      CHECK(dwg2::voice::BaseRegion() == dwg2::voice::kJapanese);
+      CHECK(dwg2::voice::AltVoiceAvailable() && dwg2::voice::AltVoiceRoot() == gd);
+      CHECK(dwg2::voice::ShouldRedirectVoice());
+      CHECK(!dwg2::voice::AltFmvExtracted());
+      SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", nullptr);
+
+      // ApplyLanguageAndRestart: Western -> JP resets fmv_language to Auto (-1) so JP uses Japanese FMVs.
+      {
+        const auto lang_ini = slot_root / "settings_lang_switch.ini";
+        {
+          std::ofstream out(lang_ini, std::ios::binary | std::ios::trunc);
+          out << "[general]\nlanguage = 1\nvoice_language = 0\nfmv_language = 0\n";
+        }
+        SetEnvironmentVariableW(L"DWG2_RESTART_EVENT", nullptr);
+        dwg2::controls::active_language.store(dwg2::recomp_menu::kLangEnglish);
+        dwg2::voice::Configure(dwg2::voice::kEnglish, slot_root, dwg2::voice::kEnglish);
+        CHECK(dwg2::voice::BaseRegion() == dwg2::voice::kEnglish);
+
+        const std::string toast = dwg2::controls::ApplyLanguageAndRestart(
+            nullptr, dwg2::recomp_menu::kLangJapanese, lang_ini);
+        CHECK(toast == dwg2::recomp_menu::l10n::Get(dwg2::recomp_menu::kLangEnglish).toast_lang_saved_no_launcher);
+
+        dwg2::settings::Document doc;
+        CHECK(dwg2::settings::Read(lang_ini, doc));
+        CHECK(doc.Get("general", "language") == "2");
+        CHECK(doc.Get("general", "voice_language") == "1");
+        CHECK(doc.Get("general", "fmv_language") == "-1");
+
+        // Post-restart JP boot with fmv_language = -1 resolves to Japanese FMVs with no alt-FMV redirect.
+        SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", gd_jp.c_str());
+        dwg2::voice::Configure(std::stoi(doc.Get("general", "voice_language")), slot_root,
+                               std::stoi(doc.Get("general", "fmv_language")));
+        CHECK(dwg2::voice::BaseRegion() == dwg2::voice::kJapanese);
+        CHECK(dwg2::voice::ActiveLanguage() == dwg2::voice::kJapanese);
+        CHECK(dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kJapanese);
+        CHECK(!dwg2::voice::ShouldRedirectFmv());
+
+        // Switching JP -> Western preserves explicit voice/fmv choices while updating text language.
+        dwg2::controls::active_language.store(dwg2::recomp_menu::kLangJapanese);
+        CHECK(dwg2::controls::ApplyLanguageAndRestart(
+                  nullptr, dwg2::recomp_menu::kLangEnglish, lang_ini) ==
+              dwg2::recomp_menu::l10n::Get(dwg2::recomp_menu::kLangJapanese).toast_lang_saved_no_launcher);
+        CHECK(dwg2::settings::Read(lang_ini, doc));
+        CHECK(doc.Get("general", "language") == "1");
+        CHECK(doc.Get("general", "voice_language") == "1");
+        CHECK(doc.Get("general", "fmv_language") == "-1");
+
+        // Switching Western -> another Western language preserves existing voice/fmv overrides.
+        SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", nullptr);
+        {
+          std::ofstream out(lang_ini, std::ios::binary | std::ios::trunc);
+          out << "[general]\nlanguage = 1\nvoice_language = 0\nfmv_language = 0\n";
+        }
+        dwg2::controls::active_language.store(dwg2::recomp_menu::kLangEnglish);
+        dwg2::voice::Configure(dwg2::voice::kEnglish, slot_root, dwg2::voice::kEnglish);
+        CHECK(dwg2::controls::ApplyLanguageAndRestart(
+                  nullptr, dwg2::recomp_menu::kLangFrench, lang_ini) ==
+              dwg2::recomp_menu::l10n::Get(dwg2::recomp_menu::kLangEnglish).toast_lang_saved_no_launcher);
+        CHECK(dwg2::settings::Read(lang_ini, doc));
+        CHECK(doc.Get("general", "language") == "4");
+        CHECK(doc.Get("general", "voice_language") == "0");
+        CHECK(doc.Get("general", "fmv_language") == "0");
+      }
+    }
+
     std::filesystem::remove_all(root, ec);
+  }
+
+  // Real USA BNS[1247] + real JP BNS[1212] (streamed from local JP ISO) + 100% 6-language glyph check.
+  {
+    auto verify_all_6_languages = [&](const dwg2::ui_assets::AssetPack& pack) -> bool {
+      if (!pack.from_game_data) {
+        std::fprintf(stderr, "verify_all_6_languages: !from_game_data\n");
+        return false;
+      }
+      if (pack.textures[dwg2::ui_assets::kTexFont].width != 512 ||
+          pack.textures[dwg2::ui_assets::kTexFont].height != 512) return false;
+      if (pack.textures[dwg2::ui_assets::kTexFontJis0].width != 1024 ||
+          pack.textures[dwg2::ui_assets::kTexFontJis0].height != 1024) return false;
+      if (pack.textures[dwg2::ui_assets::kTexFontJis1].width != 1024 ||
+          pack.textures[dwg2::ui_assets::kTexFontJis1].height != 1024) return false;
+
+      auto check_sv = [&](std::string_view sv) -> bool {
+        for (size_t i = 0; i < sv.size();) {
+          const uint32_t cp = dwg2::ui_assets::NextUtf8Codepoint(sv, i);
+          if (!pack.HasGlyph(cp)) {
+            std::fprintf(stderr, "verify_all_6_languages: missing U+%04X\n", cp);
+            return false;
+          }
+          const auto& g = pack.GlyphForCodepoint(cp);
+          if (!g.valid || g.advance == 0) {
+            std::fprintf(stderr, "verify_all_6_languages: invalid metric U+%04X\n", cp);
+            return false;
+          }
+        }
+        return true;
+      };
+
+      for (int lang : dwg2::recomp_menu::kLanguageOrder) {
+        if (!check_sv(dwg2::recomp_menu::LanguageNativeName(lang))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::FormatClose(lang, dwg2::prompts::kXbox360))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::FormatFov(lang, 50))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::FormatDeadzone(lang, 15))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::FormatVersion(lang, "0.8.8-alpha"))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::VoiceLanguageName(lang, 0))) return false;
+        if (!check_sv(dwg2::recomp_menu::l10n::VoiceLanguageName(lang, 1))) return false;
+        const auto& s = dwg2::recomp_menu::l10n::Get(lang);
+        for (const char* field : {
+                 s.title_main, s.title_wizard, s.close_word, s.back, s.grp_file, s.grp_display,
+                 s.grp_performance, s.grp_controls, s.grp_language, s.grp_about, s.restart,
+                 s.pause, s.resume, s.quit_game, s.fullscreen, s.off, s.on, s.resolution,
+                 s.applying_res, s.fov_default, s.fov_prefix, s.fov_mark_default, s.fov_mark_rec,
+                 s.frame_rate, s.uncapped, s.fps_note, s.fps_counter, s.vsync, s.turbo_mode,
+                 s.button_prompts, s.prompt_auto, s.prompt_keyboard, s.configure_controls,
+                 s.voice_language_label, s.fmv_language_label, s.voice_english, s.voice_japanese,
+                 s.language_label, s.version_prefix, s.unknown, s.made_by, s.check_updates,
+                 s.footer_hint, s.restart_title, s.quit_title, s.lang_restart_title,
+                 s.fmv_extract_title, s.fmv_extracting_title, s.region_switch_title,
+                 s.unsaved_lost, s.lang_restart_body, s.voice_restart_body,
+                 s.fmv_extract_jp_body, s.fmv_extract_en_body, s.fmv_extracting_body,
+                 s.region_switch_to_jp_body, s.region_switch_to_en_body, s.yes, s.no,
+                 s.switch_and_restart, s.cancel, s.wiz_keyboard, s.wiz_press_input, s.wiz_hint,
+                 s.wiz_waiting, s.wiz_deadzone_prefix, s.wiz_defaults, s.wiz_save,
+                 s.toast_capture_kb, s.toast_capture_gp, s.toast_save_err, s.toast_saved_controls,
+                 s.toast_cleared, s.toast_defaults, s.toast_cancelled, s.toast_updated,
+                 s.toast_restart_launcher, s.toast_restart_err, s.toast_lang_saved_no_launcher,
+                 s.toast_voice_saved_no_launcher, s.toast_update_launcher, s.toast_update_err,
+                 s.toast_update_checking, s.toast_res_pending, s.toast_save_fullscreen_err,
+                 s.toast_save_fov_err, s.toast_save_fps_err, s.toast_save_fps_counter_err,
+                 s.toast_save_vsync_err, s.toast_save_turbo_err, s.toast_save_prompts_err,
+                 s.toast_save_language_err, s.toast_save_voice_err, s.toast_save_fmv_err,
+                 s.toast_jp_voices_missing, s.toast_en_voices_missing, s.toast_fmv_jp_iso_missing,
+                 s.toast_fmv_usa_iso_missing, s.toast_fmv_extract_ok, s.toast_fmv_extract_err,
+                 s.toast_jp_game_missing, s.toast_en_game_missing, s.bind_unbound,
+                 s.bind_button_unknown, s.bind_axis_unknown, s.bind_dpad_up, s.bind_dpad_down,
+                 s.bind_dpad_left, s.bind_dpad_right, s.bind_ls_x, s.bind_ls_y, s.bind_rs_x,
+                 s.bind_rs_y, s.bind_space, s.bind_key_prefix}) {
+          if (!check_sv(field)) return false;
+        }
+        for (const char* act_str : s.actions) {
+          if (!check_sv(act_str)) return false;
+        }
+      }
+      // Verify previously-missing JP ASCII & Latin-1 backfills all exist and have valid metrics.
+      for (uint32_t cp : std::array<uint32_t, 22>{
+               '%', '<', '>', '#', '$', ';', '[', ']', '_', '`', '{',
+               '|', '}', '~', 0x00E9u, 0x00C4u, 0x00DFu, 0x00F1u, 0x00BFu, 0x00A1u, 0x0153u, 0x0152u}) {
+        if (!pack.HasGlyph(cp)) return false;
+      }
+      return true;
+    };
+
+    std::error_code ec;
+    const char* usa_bns_env = std::getenv("DWG2_TEST_USA_BNS");
+    if (usa_bns_env && *usa_bns_env && std::filesystem::is_regular_file(usa_bns_env, ec)) {
+      const auto usa_pack = dwg2::ui_assets::LoadPack(usa_bns_env);
+      CHECK(verify_all_6_languages(usa_pack));
+      CHECK(usa_pack.GlyphForCodepoint(0x65E5u).tex_id == dwg2::ui_assets::kTexFontJis1); // 日 (idx 1480 >= 1296)
+      CHECK(usa_pack.GlyphForCodepoint(0x8A9Eu).tex_id == dwg2::ui_assets::kTexFontJis0); // 語 (idx 762 < 1296)
+    }
+
+    const char* jp_iso_env = std::getenv("DWG2_TEST_JP_ISO");
+    if (jp_iso_env && *jp_iso_env && std::filesystem::is_regular_file(jp_iso_env, ec)) {
+      const std::filesystem::path jp_iso(jp_iso_env);
+      std::ifstream iso_in(jp_iso, std::ios::binary);
+      CHECK(bool(iso_in));
+      const uint64_t iso_sz = std::filesystem::file_size(jp_iso, ec);
+      dwg2::voice::detail::XdvdfsVolume vol;
+      CHECK(dwg2::voice::detail::OpenXdvdfs(iso_in, iso_sz, vol));
+      dwg2::voice::detail::XdvdfsEntry bns_ent;
+      CHECK(dwg2::voice::detail::FindXdvdfsPath(iso_in, vol, {"data", "LINKDATA.BNS"}, bns_ent));
+      const uint64_t bns_off = vol.game_offset + uint64_t(bns_ent.sector) * 2048ULL;
+      auto read_jp_bns_entry = [&](uint32_t idx) -> std::vector<uint8_t> {
+        uint8_t rec[8]{};
+        iso_in.seekg(std::streamoff(bns_off + 16ULL + uint64_t(idx) * 8ULL), std::ios::beg);
+        iso_in.read(reinterpret_cast<char*>(rec), 8);
+        const uint32_t packed = dwg2::ui_assets::detail::ReadBE32(rec);
+        const uint32_t size = dwg2::ui_assets::detail::ReadBE32(rec + 4);
+        const uint64_t off = uint64_t(packed & 0x1FFFFFu) << 11;
+        std::vector<uint8_t> buf(size);
+        iso_in.seekg(std::streamoff(bns_off + off), std::ios::beg);
+        iso_in.read(reinterpret_cast<char*>(buf.data()), std::streamsize(size));
+        return buf;
+      };
+      const auto e1212 = read_jp_bns_entry(1212);
+      const auto e1214 = read_jp_bns_entry(1214);
+      const auto e1211 = read_jp_bns_entry(1211);
+      CHECK(!e1212.empty() && !e1214.empty() && !e1211.empty());
+
+      // Build a minimal 2490-entry synthetic JP LINKDATA.BNS containing real JP[1212] and JP[1214] to test LoadPack.
+      const auto tmp_jp_bns = std::filesystem::temp_directory_path() / L"dwg2_real_jp_bns_test.bns";
+      {
+        const uint32_t kHdrBytes = 16u + 2490u * 8u;
+        const uint32_t s1212 = (kHdrBytes + 2047u) / 2048u;
+        const uint32_t s1214 = s1212 + uint32_t((e1212.size() + 2047u) / 2048u);
+        const uint64_t total_sz = uint64_t(s1214) * 2048ULL + e1214.size();
+        std::vector<uint8_t> bns_blob(total_sz, 0);
+        auto put_be = [&](size_t at, uint32_t v) {
+          bns_blob[at + 0] = uint8_t(v >> 24);
+          bns_blob[at + 1] = uint8_t(v >> 16);
+          bns_blob[at + 2] = uint8_t(v >> 8);
+          bns_blob[at + 3] = uint8_t(v);
+        };
+        put_be(0, 7902u);
+        put_be(4, 2490u);
+        put_be(8, 2048u);
+        put_be(16 + 1212 * 8, s1212);
+        put_be(16 + 1212 * 8 + 4, uint32_t(e1212.size()));
+        put_be(16 + 1214 * 8, s1214);
+        put_be(16 + 1214 * 8 + 4, uint32_t(e1214.size()));
+        std::memcpy(bns_blob.data() + uint64_t(s1212) * 2048ULL, e1212.data(), e1212.size());
+        std::memcpy(bns_blob.data() + uint64_t(s1214) * 2048ULL, e1214.data(), e1214.size());
+        std::ofstream out(tmp_jp_bns, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bns_blob.data()), std::streamsize(bns_blob.size()));
+      }
+      const auto jp_pack = dwg2::ui_assets::LoadPack(tmp_jp_bns);
+      std::filesystem::remove(tmp_jp_bns, ec);
+      CHECK(verify_all_6_languages(jp_pack));
+
+      // Verify real JP[1211] tex[0] (kind=4) & tex[1] (kind=6) fingerprints (BE ARGB -> BGRA as in Xenos k_8_8_8_8).
+      auto g1t_to_bgra = [&](const std::vector<uint8_t>& g1t, uint32_t tidx, uint32_t w, uint32_t h) {
+        const uint32_t head = dwg2::ui_assets::detail::ReadBE32(g1t.data() + 12);
+        const uint32_t rel = dwg2::ui_assets::detail::ReadBE32(g1t.data() + head + tidx * 4u);
+        const uint8_t* src = g1t.data() + head + rel + 8u;
+        std::vector<uint8_t> out(size_t(w) * h * 4u);
+        for (size_t i = 0; i < size_t(w) * h; ++i) {
+          out[i * 4 + 0] = src[i * 4 + 3];
+          out[i * 4 + 1] = src[i * 4 + 2];
+          out[i * 4 + 2] = src[i * 4 + 1];
+          out[i * 4 + 3] = src[i * 4 + 0];
+        }
+        return out;
+      };
+      const auto jp_shoulders = g1t_to_bgra(e1211, 0, 1024, 512);
+      const auto jp_menu_icons = g1t_to_bgra(e1211, 1, 1024, 512);
+      CHECK(dwg2::atlas::Identify(jp_shoulders, 1024, 512) == 4);
+      CHECK(dwg2::atlas::Identify(jp_menu_icons, 1024, 512) == 6);
+
+      // Verify FindLinkdataBns() prioritizes DWG2_GAME_DATA_ROOT over game-data/.
+      {
+        const auto env_dir = std::filesystem::temp_directory_path() / L"dwg2_find_bns_env_test";
+        std::filesystem::create_directories(env_dir / "data", ec);
+        {
+          std::ofstream out(env_dir / "data" / "LINKDATA.BNS", std::ios::binary | std::ios::trunc);
+          out << "TEST";
+        }
+        SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", env_dir.c_str());
+        CHECK(dwg2::ui_assets::FindLinkdataBns() == (env_dir / "data" / "LINKDATA.BNS"));
+        SetEnvironmentVariableW(L"DWG2_GAME_DATA_ROOT", nullptr);
+        std::filesystem::remove_all(env_dir, ec);
+      }
+
+      // Verify real JP[1214] sub[42] (offset 458512) BC3 hash after 16-bit Xenos GpuSwap.
+      const uint32_t head42 = dwg2::ui_assets::detail::ReadBE32(e1214.data() + 458512u + 12u);
+      const uint32_t rel42 = dwg2::ui_assets::detail::ReadBE32(e1214.data() + 458512u + head42);
+      const uint8_t* raw42 = e1214.data() + 458512u + head42 + rel42 + 8u;
+      std::vector<uint8_t> sw42(131072);
+      for (size_t i = 0; i < 131072; i += 2) {
+        sw42[i] = raw42[i + 1];
+        sw42[i + 1] = raw42[i];
+      }
+      const auto h42 = dwg2::atlas::Hash(sw42);
+      CHECK(h42.a == 0xc566bb65c1c5f3f2ULL && h42.b == 0x8bf355447c8ce185ULL);
+#ifdef DWG2_HAS_PROMPT_PACK_PNG_TESTS
+      {
+        auto decode_png = [](const uint8_t* data, size_t sz, int& w, int& h) -> std::vector<uint8_t> {
+          w = h = 0;
+          if (!data || sz == 0) return {};
+          int ch = 0;
+          stbi_uc* p = stbi_load_from_memory(data, int(sz), &w, &h, &ch, 4);
+          if (!p) return {};
+          std::vector<uint8_t> out(p, p + size_t(w) * size_t(h) * 4);
+          stbi_image_free(p);
+          return out;
+        };
+        dwg2::keyboard::Bindings def_kb{}, def_kb_alt{};
+        const auto kb_prof = dwg2::input::Defaults(0);
+        for (int i = 0; i < 25; ++i) {
+          def_kb[i] = kb_prof.bind[i].kind == 1 ? unsigned(kb_prof.bind[i].code) : 0u;
+          def_kb_alt[i] = kb_prof.alternate[i].kind == 1 ? unsigned(kb_prof.alternate[i].code) : 0u;
+        }
+        dwg2::prompt_packs::GamepadBindings def_gp{};
+        const auto xb_prof = dwg2::input::Defaults(2);
+        for (int i = 0; i < 25; ++i) {
+          def_gp.kind[i] = xb_prof.bind[i].kind;
+          def_gp.code[i] = xb_prof.bind[i].code;
+          def_gp.sign[i] = xb_prof.bind[i].sign;
+        }
+        auto jp_icons_ps5 = jp_menu_icons;
+        CHECK(dwg2::atlas::ApplyJpMenuIcons(jp_icons_ps5, 1024, 512, [&](std::vector<uint8_t>& staged) {
+          return dwg2::prompt_packs::ApplyPromptAtlas(
+              staged, 1024, 512, 3, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, def_gp);
+        }));
+        CHECK(jp_icons_ps5 != jp_menu_icons);
+        auto sw42_xb = sw42;
+        CHECK(dwg2::prompt_packs::ApplyControllerDiagram(
+            dwg2::prompts::kXbox360, decode_png, {}, def_kb, def_kb_alt, sw42_xb));
+        CHECK(sw42_xb == sw42); // Native JP diagram untouched on Xbox 360 style
+        auto sw42_ps5 = sw42;
+        CHECK(dwg2::prompt_packs::ApplyControllerDiagram(
+            dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, sw42_ps5));
+        CHECK(sw42_ps5 != sw42);
+      }
+#endif
+    }
   }
   return 0;
 }

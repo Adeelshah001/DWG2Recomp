@@ -5,18 +5,18 @@
   <img src="assets/logo.png" alt="Dynasty Warriors: Gundam 2" width="700">
 </p>
 <p align="center"><strong>English</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a></p>
-<p align="center">A Windows PC recompilation of Dynasty Warriors: Gundam 2.</p>
+<p align="center">A Windows PC recompilation of Dynasty Warriors: Gundam 2 and Gundam Musou 2.</p>
 <p align="center"><a href="https://github.com/Adeelshah001/DWG2Recomp/releases/latest"><strong>Download the latest release</strong></a></p>
 <p align="center"><a href="https://ko-fi.com/adeelshah"><img src="kofi-banner.png" alt="Support me on Ko-fi" width="300"></a></p>
 
 ## Features
 
-- **Recomp Menu:** opens with L2, LT, the PS5 touchpad, or F1. Pause and resume gameplay, or confirm Restart and Quit from the overlay.
-- **Graphics options:** include live 720p, 1440p, and 2160p resolution, a field-of-view slider up to +100%, VSync, and an FPS counter. Presentation above 60 FPS is experimental.
-- **Custom controls:** lets you remap controller inputs and supports visual icons for up to 8 controller types (PS3, PS4, PS5, XBOX 360, XBOX ONE, XBOX SERIES, SWITCH, KEYBOARD).
-- **Turbo Mode:** Added Turbo Mode(+10%) toggle under Performance in the Recomp Menu (increases active-battle speed by 10% while keeping sound, menus, FMVs, and gated cutscenes at normal speed). Note: Turbo Mode is very experimental and has not been broadly tested across all missions, cutscenes, or timers yet
-- **Language options:** English, French, German, Italian and Spanish. Change from the Recomp Menu, confirming shows a Restart Required prompt and the game restarts directly into the chosen language.
-- **Dual Audio Support:** [Requires JP ISO] Place the JP ISO into game folder. This allows the option to switch to Japanese voices (requires restart). Japanese FMVs are also available via extra download straight from the recomp menu.
+- **3-Region Omni-Launcher (USA, Europe & Japan):** supports original USA, Europe (*Dynasty Warriors: Gundam 2*), and Japan (*Gundam Musou 2*) Xbox 360 ISOs in one installation, with a controller-usable, 6-language Edition Picker (`[USA/EU]` vs `[JAP]`) and faster parallel installation/verification.
+- **Dual Audio & FMV Language Switching:** switch between English and Japanese voices and cutscenes directly from a second region ISO in the `game/` folder (with a live FMV extraction progress bar).
+- **Recomp Menu (6 Languages):** opens with L2, LT, the PS5 touchpad, or F1; localized in English, French, German, Italian, Spanish, and Japanese, with pause/resume, restart, quit, update checks, and bidirectional game switching between *Dynasty Warriors: Gundam 2* and *Gundam Musou 2* (with separate saves).
+- **Graphics & Display:** live 720p, 1440p, and 2160p scaling (including Intel ROV support), +100% FOV slider with expanded culling and 2D battle effects, VSync, FPS counter, and experimental >60 FPS presentation.
+- **Custom Controls & Prompts:** full controller and keyboard remapping plus 8 controller prompt styles (PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Keyboard) with Auto detection.
+- **Quality of Life & Parity:** post-mission Slot 01 autosave, startup Slot 01 autoload, startup logo skip, title screen Quit Game confirmation, System Storage wording, and experimental Turbo Mode (+10%) across all 3 regions.
 
 ## Feature previews
 
@@ -41,7 +41,7 @@
 
 - Windows 10 or 11, 64-bit.
 - An x86-64-v3 CPU and a DirectX 12-capable GPU.
-- Your own legally obtained, original **USA Xbox 360 ISO** of Dynasty Warriors: Gundam 2. Other regions and modified images are not supported by this build.
+- Your own legally obtained, original **USA, Europe (*Dynasty Warriors: Gundam 2*), or Japan (*Gundam Musou 2*) Xbox 360 ISO(s)**. Title updates and modified images are not supported by this build.
 - A writable local folder with space for imported game data and temporary setup files.
 
 No game files are included. No separate developer tools or SDK installation is required. Minimum performance specifications are still being tested.
@@ -50,9 +50,9 @@ No game files are included. No separate developer tools or SDK installation is r
 
 1. Download **DWG2Recomp.zip** from the [latest release](https://github.com/Adeelshah001/DWG2Recomp/releases/latest).
 2. Extract the entire ZIP into a writable folder. Keep its contents together.
-3. Optionally put your supported USA Xbox 360 ISO in the **game** folder, then run **DWG2R.exe**. If no supported ISO is found there, setup asks you to choose it.
+3. Optionally put your supported USA, Europe, or Japan Xbox 360 ISO(s) in the **game** folder (place a second region ISO there as well for Dual Audio or switching between *Dynasty Warriors: Gundam 2* and *Gundam Musou 2*), then run **DWG2R.exe**. If no supported ISO is found there, setup asks you to choose it.
 4. Allow the first-time import and preparation to finish. Later launches reuse the prepared game.
-5. Press **L2**, **LT**, or **F1** to open the Recomp Menu.
+5. Press **L2**, **LT**, the **PS5 touchpad**, or **F1** to open the Recomp Menu.
 
 Save through the game's menus before quitting or restarting. Saves and settings stay in your local installation. On v0.8.2 and later, use **Recomp Menu > Check for Updates**. Earlier versions use **Help > Check for Updates**. Save your progress before accepting the close-and-install prompt. Compatible updates keep your prepared executable or reuse cached compiled parts. Compiler/shared-interface changes can still require fuller preparation.
 
@@ -68,13 +68,13 @@ the machine that owns a supported ISO.
   and the updater fit together.
 - [AGENTS.md](AGENTS.md) - the same material organised for AI coding assistants.
 
-Keep your own legally obtained USA ISO outside Git. Do not commit game data, generated
+Keep your own legally obtained ISO(s) outside Git. Do not commit game data, generated
 title code, compiled objects, caches, saves or logs.
 
 ## Fork, build, and publish your own updates
 
 1. **Fork and clone.** Select **Fork** on GitHub and clone your fork. Start from `main` for current source or a release tag for a specific version.
-2. **Build and test.** Follow [BUILDING.md](BUILDING.md). The launcher builds on Windows without an SDK or game files. For native code changes, use the pinned ReXGlue SDK, the documented toolchain and your own supported USA Xbox 360 dump. Test in a separate installation with a copied save.
+2. **Build and test.** Follow [BUILDING.md](BUILDING.md). The launcher builds on Windows without an SDK or game files. For native code changes, use the pinned ReXGlue SDK, the documented toolchain and your own supported USA, Europe, or Japan Xbox 360 dump. Test in a separate installation with a copied save.
 3. **Point the updater at your fork.** Set `UpdateService.Repository` in [launcher/UpdateService.cs](launcher/UpdateService.cs) to `your-account/your-fork`, update the launcher version for your release, and rebuild. Give testers this fork-configured launcher first so **Check for Updates** reads releases from your fork.
 4. **Package and publish.** Use [the player-package build path](BUILDING.md#path-3--player-package) to assemble the portable preparation files. Use the upstream release ZIP as a reference for the layout and update manifest. The full release-packaging workflow is currently maintainer-side, so assembling the capsule alone will not produce an updater-ready ZIP. Publish a GitHub release on your fork with a tag newer than the installed fork build and attach exactly one full player ZIP named `DWG2Recomp.zip` or `DWG2Recomp-<version>-player.zip`. To use the default update channel, leave the GitHub prerelease flag off. Include the corresponding project source and license notices, and keep game files and generated title code out of the package. Test **Check for Updates** from an older fork build before sharing it.
 

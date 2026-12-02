@@ -7,12 +7,18 @@ This file is the single source of truth for any AI agent working in this reposit
 - Byte-exact source recovery is **not** part of this project. Do not send reconstructed guest routines or "matches the original instructions" patches.
 - The public tree contains only host/launcher code and reviewed SDK patches. No game content, generated code, compiled objects, caches, saves or logs ever enter the checkout.
 
+## 3-Region Sync Policy
+- All future bug fixes, gameplay hooks, QoL features, and Recomp Menu updates MUST stay synced and verified across **USA (`4E4D0800`)**, **Europe (`4E4D0800`)**, and **Japan (*Gundam Musou 2*, `4E4D07FB`)**.
+- Route region-specific guest addresses/symbols through `src/region_addrs.h` (and matching `config/dwg2*.toml` function entries) and verify all three host test binaries (`test_host_usa.exe`, `test_host_eu.exe`, `test_host_jp.exe`).
+
 ## Repository layout
 
 ```
 config/
   compiler.json          pinned SDK revision, host compile/link flags
-  dwg2.toml              generator function list (original USA image only)
+  dwg2.toml              generator function list (USA image)
+  dwg2-eu.toml           generator function list (Europe image)
+  dwg2-jp.toml           generator function list (Japan / Gundam Musou 2 image)
   engine-link.json       SDK engine link command template
   gpu-link.json          GPU backend link command template
   portable-compile-flags.json  portable capsule compile flags (no absolute paths)
@@ -29,10 +35,6 @@ launcher/                C# launcher: setup, ISO import, controls, menus, update
   CompatibilityLauncher.cs  tiny wrapper for old shortcuts
   SettingsDefaults.ini   embedded defaults resource
 
-preparation/             host-side source the launcher compiles into the guest build
-  GuestMenuAdapter.cs    C#→guest bridge for graphics/controls menus
-  menu-adapter-rules.json  declarative menu layout
-
 scripts/                 build, patch and update helpers
   build-launcher.ps1     launcher-only build (no SDK needed)
   prepare-portable-sdk.py  copy pinned SDK + apply patches to private folder
@@ -44,6 +46,7 @@ scripts/                 build, patch and update helpers
 
 src/                     host layer (main.cpp + hooks) and SDK patches
   main.cpp               host entry, guest hooks (save guard, input, renderer)
+  region_addrs.h         region-specific guest symbol/address mappings (USA, Europe, Japan)
   *.inc                  inline guest-side helpers included by main.cpp
   *.h                    host/guest interface headers
   *.patch                exact-context diffs against pinned SDK (src/ and src/portable-sdk/)
@@ -70,11 +73,11 @@ The player's preparation cache key is a hash of:
 - The updater selects `DWG2Recomp.zip` (full) or `DWG2Recomp-*-player.zip`; requires GitHub `digest` `sha256:`.
 - Only github.com hosts are allowed.
 - `apply-portable-update.ps1`:
-  - Verifies installed `default.xex` hash (`0be3f2e797a31df5d2a231635e4dc5520da36d4b9dbc7b995cf1bd3b0fedb86b`)
+  - Verifies installed `default.xex` hash matches USA (`0be3f2e7...`), Europe (`2c13d410...`), or Japan (`80bc641d...`) across `game-data/` and `game-data-jp/`
   - Refuses reparse-point paths
   - Preserves `settings.ini`, `bin/`, `user-data/`
   - Skips `settings.ini` when present
-  - Preserves `bin/portable-build.txt` if coherent stamp matches
+  - Preserves `bin/portable-build.txt` and `bin/portable-build-jp.txt` if coherent stamps match
 
 ### Save/setting safety
 - `src/save_write_guard.inc` guards the host-side write path. A failed save must **never** be reported as success.
