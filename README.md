@@ -15,6 +15,7 @@
 - **Custom controls:** lets you remap controller inputs and supports visual icons for up to 8 controller types (PS3, PS4, PS5, XBOX 360, XBOX ONE, XBOX SERIES, SWITCH, KEYBOARD).
 - **Turbo Mode:** Added Turbo Mode(+10%) toggle under Performance in the Recomp Menu (increases active-battle speed by 10% while keeping sound, menus, FMVs, and gated cutscenes at normal speed). Note: Turbo Mode is very experimental and has not been broadly tested across all missions, cutscenes, or timers yet
 - **Language options:** English, French, German, Italian and Spanish. Change from the Recomp Menu, confirming shows a Restart Required prompt and the game restarts directly into the chosen language.
+- **Dual Audio Support:** [Requires JP ISO] Place the JP ISO into game folder. This allows the option to switch to Japanese voices (requires restart). Japanese FMVs are also available via extra download straight from the recomp menu.
 
 ## Feature previews
 
