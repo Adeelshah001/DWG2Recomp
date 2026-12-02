@@ -4,6 +4,7 @@
 <p align="center">
   <img src="assets/logo.png" alt="Dynasty Warriors: Gundam 2" width="700">
 </p>
+<p align="center"><strong>English</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a></p>
 <p align="center">A Windows PC recompilation of Dynasty Warriors: Gundam 2.</p>
 <p align="center"><a href="https://github.com/Adeelshah001/DWG2Recomp/releases/latest"><strong>Download the latest release</strong></a></p>
 <p align="center"><a href="https://ko-fi.com/adeelshah"><img src="kofi-banner.png" alt="Support me on Ko-fi" width="300"></a></p>
