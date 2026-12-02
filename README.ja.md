@@ -2,7 +2,7 @@
 > **AIの利用について：** 本リコンパイルプロジェクトは、開発の全工程でAIを使用しています。
 
 <p align="center">
-  <img src="assets/logo.png" alt="ガンダム無双2（Dynasty Warriors: Gundam 2）" width="700">
+  <img src="logo-ja.png" alt="ガンダム無双2（Dynasty Warriors: Gundam 2）" width="700">
 </p>
 <p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a> · <strong>日本語</strong></p>
 <p align="center">Xbox 360用ソフト『ガンダム無双2』（海外版タイトル：Dynasty Warriors: Gundam 2）をWindows PC向けにリコンパイルする非公式プロジェクトです。</p>
