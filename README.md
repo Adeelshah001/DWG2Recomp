@@ -2,11 +2,11 @@
 > **AI usage disclosure:** This recompilation project was developed entirely using AI.
 
 <p align="center">
-  <img src="assets/logo.png" alt="Dynasty Warriors: Gundam 2" width="400">
+  <img src="assets/logo.png" alt="Dynasty Warriors: Gundam 2" width="700">
 </p>
 <p align="center">A Windows PC recompilation of Dynasty Warriors: Gundam 2.</p>
 <p align="center"><a href="https://github.com/Adeelshah001/DWG2Recomp/releases/latest"><strong>Download the latest release</strong></a></p>
-<p align="center"><a href="https://ko-fi.com/adeelshah"><img src="kofi-banner.png" alt="Support me on Ko-fi" width="200"></a></p>
+<p align="center"><a href="https://ko-fi.com/adeelshah"><img src="kofi-banner.png" alt="Support me on Ko-fi" width="300"></a></p>
 
 ## Features
 
