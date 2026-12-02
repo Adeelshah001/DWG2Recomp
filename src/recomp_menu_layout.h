@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <string_view>
 
 #include "recomp_menu_l10n.h"
@@ -38,6 +41,112 @@ constexpr uint32_t Rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
   return (uint32_t(a) << 24) | (uint32_t(b) << 16) | (uint32_t(g) << 8) | uint32_t(r);
 }
 
+struct WrappedLines {
+  std::array<std::string_view, 4> lines{};
+  int count = 0;
+};
+
+inline size_t Utf8Codepoints(std::string_view sv) {
+  size_t count = 0;
+  for (unsigned char c : sv) {
+    if ((c & 0xC0u) != 0x80u) ++count;
+  }
+  return count;
+}
+
+inline WrappedLines WrapModalLines(std::string_view text) {
+  while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
+  while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
+  WrappedLines out;
+  if (text.empty()) return out;
+
+  const size_t total_cp = Utf8Codepoints(text);
+  constexpr size_t kSingleLineMaxCp = 38;
+  constexpr size_t kTwoLineMaxCp = 44;
+  if (total_cp <= kSingleLineMaxCp || text.find(' ') == std::string_view::npos) {
+    out.lines[0] = text;
+    out.count = 1;
+    return out;
+  }
+
+  // Prefer a clean 2-line split (sentence punctuation boundary first, else balanced word split).
+  size_t best_sent_end = 0;
+  size_t best_sent_start = 0;
+  size_t best_sent_diff = SIZE_MAX;
+  size_t best_word_end = 0;
+  size_t best_word_start = 0;
+  size_t best_word_max = SIZE_MAX;
+  size_t best_word_diff = SIZE_MAX;
+
+  for (size_t i = 0; i < text.size();) {
+    if (text[i] != ' ') {
+      ++i;
+      continue;
+    }
+    const size_t left_end = i;
+    while (i < text.size() && text[i] == ' ') ++i;
+    const size_t right_start = i;
+    if (left_end == 0 || right_start >= text.size()) continue;
+    const size_t left_cp = Utf8Codepoints(text.substr(0, left_end));
+    const size_t right_cp = Utf8Codepoints(text.substr(right_start));
+    const size_t diff = left_cp > right_cp ? left_cp - right_cp : right_cp - left_cp;
+    const char end_ch = text[left_end - 1];
+    if ((end_ch == '?' || end_ch == '.' || end_ch == '!') &&
+        left_cp <= kTwoLineMaxCp && right_cp <= kTwoLineMaxCp && diff < best_sent_diff) {
+      best_sent_diff = diff;
+      best_sent_end = left_end;
+      best_sent_start = right_start;
+    }
+    const size_t mx = std::max(left_cp, right_cp);
+    if (mx < best_word_max || (mx == best_word_max && diff < best_word_diff)) {
+      best_word_max = mx;
+      best_word_diff = diff;
+      best_word_end = left_end;
+      best_word_start = right_start;
+    }
+  }
+
+  if (best_sent_diff != SIZE_MAX) {
+    out.lines[0] = text.substr(0, best_sent_end);
+    out.lines[1] = text.substr(best_sent_start);
+    out.count = 2;
+    return out;
+  }
+  if (best_word_max <= kTwoLineMaxCp) {
+    out.lines[0] = text.substr(0, best_word_end);
+    out.lines[1] = text.substr(best_word_start);
+    out.count = 2;
+    return out;
+  }
+
+  // Balanced multi-line greedy word wrap across 3..4 lines without breaking words.
+  const size_t target_cp = std::max<size_t>(26, (total_cp + 2) / 3);
+  size_t line_start = 0;
+  while (line_start < text.size() && out.count < 4) {
+    while (line_start < text.size() && text[line_start] == ' ') ++line_start;
+    if (line_start >= text.size()) break;
+    if (out.count == 3) {
+      out.lines[out.count++] = text.substr(line_start);
+      break;
+    }
+    size_t pos = line_start;
+    size_t line_end = line_start;
+    while (pos < text.size()) {
+      while (pos < text.size() && text[pos] == ' ') ++pos;
+      size_t word_end = pos;
+      while (word_end < text.size() && text[word_end] != ' ') ++word_end;
+      if (word_end == pos) break;
+      const size_t cand_cp = Utf8Codepoints(text.substr(line_start, word_end - line_start));
+      if (line_end > line_start && cand_cp > target_cp) break;
+      line_end = word_end;
+      pos = word_end;
+    }
+    out.lines[out.count++] = text.substr(line_start, line_end - line_start);
+    line_start = line_end;
+  }
+  return out;
+}
+
 template <typename Fill, typename Tri, typename Text, typename Hit>
 void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_status,
                     Fill fill, Tri tri, Text text, Hit hit) {
@@ -52,10 +161,14 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   constexpr auto selected_ink = Rgba(31, 23, 24);
   const auto& t = l10n::Get(snap.language);
   const bool wizard = snap.view == View::kControlsWizard;
-  const bool modal = snap.view == View::kConfirmQuit || snap.view == View::kConfirmRestart ||
-                     snap.view == View::kConfirmLanguageRestart;
+  const bool extracting = snap.view == View::kExtractingFmv;
+  const bool modal = extracting || snap.view == View::kConfirmQuit ||
+                     snap.view == View::kConfirmRestart ||
+                     snap.view == View::kConfirmLanguageRestart ||
+                     snap.view == View::kConfirmVoiceRestart ||
+                     snap.view == View::kConfirmFmvExtract;
   auto register_hit = [&](Box box, int id, int sub) {
-    if (!modal || id == kHitQuitYes || id == kHitQuitNo) hit(box, id, sub);
+    if (!modal || (!extracting && (id == kHitQuitYes || id == kHitQuitNo))) hit(box, id, sub);
   };
 
   auto framed = [&](Box box, uint32_t border, uint32_t color) {
@@ -214,7 +327,7 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
     if (r <= 3) return 1;
     if (r <= 7) return 2;
     if (r <= 9) return 3;
-    return r == 10 ? 4 : 5;
+    return r <= 12 ? 4 : 5;
   };
   int last_group = -1;
   for (int r = start_row; r <= last_row; ++r) {
@@ -304,10 +417,20 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
         break;
       }
       case 10:
+        cycle_row(kVoiceLanguage, t.voice_language_label,
+                  l10n::VoiceLanguageName(snap.language, snap.pending_voice_language),
+                  kHitVoiceChoice, gap, true);
+        break;
+      case 11:
+        cycle_row(kFmvLanguage, t.fmv_language_label,
+                  l10n::VoiceLanguageName(snap.language, snap.pending_fmv_language),
+                  kHitFmvChoice, gap, true);
+        break;
+      case 12:
         cycle_row(kLanguage, t.language_label, LanguageNativeName(snap.pending_language),
                   kHitLanguageChoice, gap, true);
         break;
-      case 11: {
+      case 13: {
         const Box about = next_row(h, gap);
         const Box updates{right - 232, about.y0 + 6, right, about.y1 - 6};
         label({content + 12, about.y0 + 4, updates.x0 - 12, about.y0 + 28},
@@ -337,20 +460,73 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
 
   if (modal) {
     fill({0, 0, width, 720}, Rgba(0, 0, 0, 146));
-    const Box dialog{center - 248, 242, center + 248, 478};
+    const Box dialog{center - 290, 224, center + 290, 496};
     framed(dialog, accent, Rgba(30, 26, 32));
-    const char* modal_title = snap.view == View::kConfirmLanguageRestart
-                                  ? t.lang_restart_title
-                                  : (snap.view == View::kConfirmRestart ? t.restart_title
-                                                                         : t.quit_title);
-    const char* modal_body = snap.view == View::kConfirmLanguageRestart
-                                 ? t.lang_restart_body
-                                 : t.unsaved_lost;
-    label({dialog.x0 + 24, 264, dialog.x1 - 24, 310}, modal_title, 1.32f, ink, Align::kCenter);
-    label({dialog.x0 + 24, 320, dialog.x1 - 24, 360}, modal_body, 0.86f, muted, Align::kCenter);
-    const Box buttons{dialog.x0 + 32, 394, dialog.x1 - 32, 446};
-    chip(buttons.Column(0, 2, 12), t.yes, kHitQuitYes, 0, false, snap.confirm_quit_yes);
-    chip(buttons.Column(1, 2, 12), t.no, kHitQuitNo, 0, false, !snap.confirm_quit_yes);
+    const char* modal_title =
+        extracting
+            ? t.fmv_extracting_title
+            : ((snap.view == View::kConfirmFmvExtract)
+                   ? t.fmv_extract_title
+                   : ((snap.view == View::kConfirmLanguageRestart ||
+                       snap.view == View::kConfirmVoiceRestart)
+                          ? t.lang_restart_title
+                          : (snap.view == View::kConfirmRestart ? t.restart_title : t.quit_title)));
+    const char* modal_body =
+        extracting
+            ? t.fmv_extracting_body
+            : ((snap.view == View::kConfirmFmvExtract)
+                   ? (snap.base_region == 1 ? t.fmv_extract_en_body : t.fmv_extract_jp_body)
+                   : (snap.view == View::kConfirmVoiceRestart
+                          ? t.voice_restart_body
+                          : (snap.view == View::kConfirmLanguageRestart ? t.lang_restart_body
+                                                                        : t.unsaved_lost)));
+    label({dialog.x0 + 24, 244, dialog.x1 - 24, 290}, modal_title, 1.32f, ink, Align::kCenter);
+    const Box body_area{dialog.x0 + 24, 298, dialog.x1 - 24, 402};
+    const auto wrapped = WrapModalLines(modal_body);
+    if (wrapped.count > 0) {
+      const float pref_scale = wrapped.count <= 3 ? 0.90f : 0.78f;
+      const float line_h = wrapped.count <= 3 ? 28.0f : 23.0f;
+      const float line_gap = wrapped.count <= 3 ? 6.0f : 3.0f;
+      const float total_h =
+          float(wrapped.count) * line_h + float(wrapped.count - 1) * line_gap;
+      const float start_y = body_area.y0 + (body_area.Height() - total_h) / 2.0f;
+      for (int i = 0; i < wrapped.count; ++i) {
+        const float ly0 = start_y + float(i) * (line_h + line_gap);
+        label({body_area.x0, ly0, body_area.x1, ly0 + line_h}, wrapped.lines[i], pref_scale, muted,
+              Align::kCenter);
+      }
+    }
+    if (extracting) {
+      const Box bar{dialog.x0 + 36, 416, dialog.x1 - 36, 438};
+      framed(bar, line, cell);
+      const Box bar_inner = bar.Inset(2, 2);
+      const float frac =
+          (snap.fmv_extract_bytes_total > 0)
+              ? std::clamp(float(double(snap.fmv_extract_bytes_done) /
+                                 double(snap.fmv_extract_bytes_total)),
+                           0.0f, 1.0f)
+              : 0.0f;
+      const float fill_w = bar_inner.Width() * frac;
+      if (fill_w >= 1.0f) {
+        fill({bar_inner.x0, bar_inner.y0, bar_inner.x0 + fill_w, bar_inner.y1}, accent);
+      }
+      const int pct =
+          (snap.fmv_extract_bytes_total > 0)
+              ? std::clamp(int((snap.fmv_extract_bytes_done * 100ULL) /
+                               snap.fmv_extract_bytes_total),
+                           0, 100)
+              : 0;
+      std::string progress_label = std::to_string(pct) + "%";
+      if (snap.fmv_extract_files_total > 0) {
+        progress_label += " (" + std::to_string(snap.fmv_extract_files_done) + "/" +
+                          std::to_string(snap.fmv_extract_files_total) + ")";
+      }
+      label({dialog.x0 + 36, 446, dialog.x1 - 36, 474}, progress_label, 0.80f, ink, Align::kCenter);
+    } else {
+      const Box buttons{dialog.x0 + 36, 416, dialog.x1 - 36, 468};
+      chip(buttons.Column(0, 2, 12), t.yes, kHitQuitYes, 0, false, snap.confirm_quit_yes);
+      chip(buttons.Column(1, 2, 12), t.no, kHitQuitNo, 0, false, !snap.confirm_quit_yes);
+    }
   }
 }
 

@@ -20,7 +20,16 @@
 
 namespace dwg2::recomp_menu {
 
-enum class View { kMain, kConfirmQuit, kConfirmRestart, kConfirmLanguageRestart, kControlsWizard };
+enum class View {
+  kMain,
+  kConfirmQuit,
+  kConfirmRestart,
+  kConfirmLanguageRestart,
+  kConfirmVoiceRestart,
+  kConfirmFmvExtract,
+  kExtractingFmv,
+  kControlsWizard
+};
 
 enum MainItem : int {
   kPause = 0,
@@ -35,6 +44,8 @@ enum MainItem : int {
   kTurbo,
   kButtonPrompts,
   kConfigureControls,
+  kVoiceLanguage,
+  kFmvLanguage,
   kLanguage,
   kCheckUpdates,
   kMainItemCount
@@ -49,6 +60,8 @@ enum HitId : int {
   kHitFovSlider,
   kHitFpsChoice,
   kHitPromptChoice,
+  kHitVoiceChoice,
+  kHitFmvChoice,
   kHitLanguageChoice,
   kHitToggleOff,
   kHitToggleOn,
@@ -65,7 +78,7 @@ enum HitId : int {
   kHitClose
 };
 
-inline constexpr int kMainRowCount = 12;
+inline constexpr int kMainRowCount = 14;
 inline constexpr float kMainViewTop = 116.0f;
 inline constexpr float kMainViewBottom = 598.0f;
 
@@ -79,9 +92,11 @@ constexpr float MainRowHeight(int row) {
     case 2:
     case 8:
     case 9:
-    case 10: return 39.0f;
+    case 10:
+    case 11:
+    case 12: return 39.0f;
     case 3:
-    case 11: return 52.0f;
+    case 13: return 52.0f;
     case 4: return 67.0f;
     default: return 0.0f;
   }
@@ -93,13 +108,15 @@ constexpr float MainRowGap(int row) {
     case 3:
     case 7:
     case 9:
-    case 10: return 12.0f;
+    case 12: return 12.0f;
     case 1:
     case 2:
     case 4:
     case 5:
     case 6:
-    case 8: return 7.0f;
+    case 8:
+    case 10:
+    case 11: return 7.0f;
     default: return 0.0f;
   }
 }
@@ -165,6 +182,10 @@ struct Actions {
   std::function<std::string(bool)> set_vsync;
   std::function<std::string(bool)> set_turbo;
   std::function<std::string(int)> set_prompts;
+  std::function<std::string(bool)> set_prompts_unused;
+  std::function<std::string(int)> apply_voice_language;
+  std::function<std::string(int)> set_fmv_language;
+  std::function<std::string(int)> extract_and_apply_fmv;
   std::function<std::string(int)> apply_language;
   std::function<std::string()> check_updates;
   std::function<std::string(const std::array<dwg2::input::Profile, 3>&)> save_controls;
@@ -180,6 +201,12 @@ struct Actions {
   std::function<bool()> turbo;
   std::function<int()> prompt_choice;
   std::function<int()> prompt_style;
+  std::function<int()> base_region;
+  std::function<int()> voice_language;
+  std::function<bool()> jp_voices_available;
+  std::function<bool()> alt_voice_available;
+  std::function<int()> fmv_language;
+  std::function<bool()> alt_fmv_extracted;
   std::function<int()> language;
   std::function<std::string()> version_text;
 };
@@ -211,6 +238,18 @@ struct MenuSnapshot {
   bool turbo = false;
   int prompt_choice = 0;
   int prompt_style = 1;
+  int base_region = 0;
+  int voice_language = 0;
+  int pending_voice_language = 0;
+  bool jp_voices_available = false;
+  bool alt_voice_available = false;
+  int fmv_language = 0;
+  int pending_fmv_language = 0;
+  bool alt_fmv_extracted = false;
+  uint64_t fmv_extract_bytes_done = 0;
+  uint64_t fmv_extract_bytes_total = 0;
+  int fmv_extract_files_done = 0;
+  int fmv_extract_files_total = 0;
   int language = kLangEnglish;
   int pending_language = kLangEnglish;
   std::string version_text;
@@ -281,6 +320,19 @@ struct State {
   int active_language = kLangEnglish;
   int pending_language = kLangEnglish;
   bool pending_language_dirty = false;
+  int base_region = 0;
+  int active_voice_language = 0;
+  int pending_voice_language = 0;
+  bool pending_voice_dirty = false;
+  bool alt_voice_available = false;
+  int active_fmv_language = 0;
+  int pending_fmv_language = 0;
+  bool pending_fmv_dirty = false;
+  bool alt_fmv_extracted = false;
+  uint64_t fmv_extract_bytes_done = 0;
+  uint64_t fmv_extract_bytes_total = 0;
+  int fmv_extract_files_done = 0;
+  int fmv_extract_files_total = 0;
 
   int wiz_profile = 0;
   int wiz_cursor = 0;
@@ -356,6 +408,30 @@ inline void EnsureWizScrollLocked(State& s) {
 inline void SyncLanguageLocked(State& s, const Actions& act) {
   if (act.language) s.active_language = NormalizeLanguage(act.language());
   if (!s.pending_language_dirty) s.pending_language = s.active_language;
+  if (act.base_region) s.base_region = (act.base_region() == 1) ? 1 : 0;
+  const int base = s.base_region;
+  if (act.alt_voice_available) s.alt_voice_available = act.alt_voice_available();
+  else if (act.jp_voices_available) s.alt_voice_available = act.jp_voices_available();
+  if (act.voice_language) {
+    const int v = (act.voice_language() == 1) ? 1 : 0;
+    s.active_voice_language = s.alt_voice_available ? v : base;
+  } else if (!s.alt_voice_available) {
+    s.active_voice_language = base;
+  }
+  if (!s.alt_voice_available) {
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = base;
+  } else if (!s.pending_voice_dirty) {
+    s.pending_voice_language = s.active_voice_language;
+  }
+  if (act.alt_fmv_extracted) s.alt_fmv_extracted = act.alt_fmv_extracted();
+  if (act.fmv_language) {
+    const int f = (act.fmv_language() == 1) ? 1 : 0;
+    s.active_fmv_language = s.alt_fmv_extracted ? f : base;
+  } else if (!s.alt_fmv_extracted) {
+    s.active_fmv_language = base;
+  }
+  if (!s.pending_fmv_dirty) s.pending_fmv_language = s.active_fmv_language;
 }
 
 inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
@@ -370,6 +446,10 @@ inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
     s.confirm_quit_yes = false;
     s.pending_language_dirty = false;
     s.pending_language = s.active_language;
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.active_voice_language;
+    s.pending_fmv_dirty = false;
+    s.pending_fmv_language = s.active_fmv_language;
     s.capturing_action = -1;
     capturing.store(false, std::memory_order_release);
     s.toast.clear();
@@ -389,6 +469,10 @@ inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
   } else if (!value) {
     s.pending_language_dirty = false;
     s.pending_language = s.active_language;
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.active_voice_language;
+    s.pending_fmv_dirty = false;
+    s.pending_fmv_language = s.active_fmv_language;
     s.capturing_action = -1;
     capturing.store(false, std::memory_order_release);
     s.dragging_hit = kHitNone;
@@ -474,6 +558,9 @@ enum class PendingOp {
   kSetVsync,
   kSetTurbo,
   kSetPrompts,
+  kApplyVoiceAndRestart,
+  kApplyFmvLive,
+  kExtractAndApplyFmv,
   kApplyLanguageAndRestart,
   kCheckUpdates,
   kSaveWizard
@@ -521,6 +608,29 @@ inline void ExecuteCommand(const Command& cmd, const Actions& act, uint64_t now_
     case PendingOp::kSetPrompts:
       if (act.set_prompts) toast = act.set_prompts(cmd.ival);
       break;
+    case PendingOp::kApplyVoiceAndRestart:
+      if (act.apply_voice_language) toast = act.apply_voice_language(cmd.ival);
+      break;
+    case PendingOp::kApplyFmvLive:
+      if (act.set_fmv_language) toast = act.set_fmv_language(cmd.ival);
+      if (toast.empty()) {
+        auto& s = GetState();
+        std::lock_guard lock(s.mutex);
+        s.active_fmv_language = cmd.ival;
+        s.pending_fmv_language = cmd.ival;
+        s.pending_fmv_dirty = false;
+      }
+      break;
+    case PendingOp::kExtractAndApplyFmv:
+      if (act.extract_and_apply_fmv) toast = act.extract_and_apply_fmv(cmd.ival);
+      {
+        auto& s = GetState();
+        std::lock_guard lock(s.mutex);
+        SyncLanguageLocked(s, act);
+        s.pending_fmv_dirty = false;
+        s.pending_fmv_language = s.active_fmv_language;
+      }
+      break;
     case PendingOp::kApplyLanguageAndRestart:
       if (act.apply_language) toast = act.apply_language(cmd.ival);
       break;
@@ -540,7 +650,56 @@ inline void ExecuteCommand(const Command& cmd, const Actions& act, uint64_t now_
   }
 }
 
-inline Command BuildMainActivateLocked(State& s, int item, const Actions& act, int preferred_profile) {
+inline void StepVoiceChoiceLocked(State& s, uint64_t now_ms) {
+  if (!s.alt_voice_available) {
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.base_region;
+    const auto& t = l10n::Get(s.active_language);
+    SetToastLocked(s, s.base_region == 1 ? t.toast_en_voices_missing : t.toast_jp_voices_missing,
+                   now_ms);
+    return;
+  }
+  const int cur = s.pending_voice_dirty ? s.pending_voice_language : s.active_voice_language;
+  s.pending_voice_language = (cur == 0) ? 1 : 0;
+  s.pending_voice_dirty = true;
+}
+
+inline void ActivateVoiceChoiceLocked(State& s, uint64_t now_ms) {
+  if (!s.alt_voice_available) {
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.base_region;
+    const auto& t = l10n::Get(s.active_language);
+    SetToastLocked(s, s.base_region == 1 ? t.toast_en_voices_missing : t.toast_jp_voices_missing,
+                   now_ms);
+    return;
+  }
+  const int target = s.pending_voice_dirty ? s.pending_voice_language : s.active_voice_language;
+  if (target == s.active_voice_language) {
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.active_voice_language;
+    return;
+  }
+  s.pending_voice_language = target;
+  s.view = View::kConfirmVoiceRestart;
+  s.confirm_quit_yes = false;
+}
+
+inline Command TriggerFmvToggleLocked(State& s) {
+  const int target = (s.active_fmv_language == 0) ? 1 : 0;
+  if (target == s.base_region || s.alt_fmv_extracted) {
+    s.pending_fmv_dirty = false;
+    s.pending_fmv_language = target;
+    return {PendingOp::kApplyFmvLive, false, target};
+  }
+  s.pending_fmv_language = target;
+  s.pending_fmv_dirty = true;
+  s.view = View::kConfirmFmvExtract;
+  s.confirm_quit_yes = false;
+  return {};
+}
+
+inline Command BuildMainActivateLocked(State& s, int item, const Actions& act,
+                                       int preferred_profile, uint64_t now_ms = 0) {
   static constexpr int kFpsOpts[3] = {60, 120, 0};
   switch (item) {
     case kRestart:
@@ -583,6 +742,11 @@ inline Command BuildMainActivateLocked(State& s, int item, const Actions& act, i
     case kConfigureControls:
       EnterWizardLocked(s, preferred_profile);
       return {};
+    case kVoiceLanguage:
+      ActivateVoiceChoiceLocked(s, now_ms);
+      return {};
+    case kFmvLanguage:
+      return TriggerFmvToggleLocked(s);
     case kLanguage: {
       const int target = s.pending_language_dirty ? s.pending_language : s.active_language;
       if (target == s.active_language) {
@@ -602,7 +766,8 @@ inline Command BuildMainActivateLocked(State& s, int item, const Actions& act, i
   }
 }
 
-inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& act) {
+inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& act,
+                                    uint64_t now_ms = 0) {
   static constexpr int kFpsOpts[3] = {60, 120, 0};
   switch (item) {
     case kFullscreen: {
@@ -647,6 +812,11 @@ inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& 
       int next = StepChoice(dwg2::prompts::kMenuOrder, 9, cur, dir, true);
       return next != cur ? Command{PendingOp::kSetPrompts, false, next} : Command{};
     }
+    case kVoiceLanguage:
+      StepVoiceChoiceLocked(s, now_ms);
+      return {};
+    case kFmvLanguage:
+      return TriggerFmvToggleLocked(s);
     case kLanguage: {
       const int cur = s.pending_language_dirty ? s.pending_language : s.active_language;
       s.pending_language = StepChoice(kLanguageOrder, 5, cur, dir, true);
@@ -661,6 +831,7 @@ inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& 
 inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bool back,
                               bool clear_wiz, int wiz_prof_step, const Actions& act,
                               uint64_t now_ms, int preferred_profile) {
+  if (s.view == View::kExtractingFmv) return {};
   if (s.view == View::kMain) {
     if (back) {
       SetOpenLocked(s, false, false);
@@ -685,20 +856,28 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
         return {};
       }
       EnsureMainScrollLocked(s);
-      return BuildMainHorizLocked(s, s.focus, h_step, act);
+      return BuildMainHorizLocked(s, s.focus, h_step, act, now_ms);
     }
     if (confirm) {
       EnsureMainScrollLocked(s);
-      return BuildMainActivateLocked(s, s.focus, act, preferred_profile);
+      return BuildMainActivateLocked(s, s.focus, act, preferred_profile, now_ms);
     }
     return {};
   }
 
   if (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-      s.view == View::kConfirmLanguageRestart) {
+      s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmVoiceRestart ||
+      s.view == View::kConfirmFmvExtract) {
+    const bool is_fmv_extract = (s.view == View::kConfirmFmvExtract);
+    const bool is_voice_restart = (s.view == View::kConfirmVoiceRestart);
     const bool is_lang_restart = (s.view == View::kConfirmLanguageRestart);
     const bool is_restart = (s.view == View::kConfirmRestart);
-    const int return_focus = is_lang_restart ? kLanguage : (is_restart ? kRestart : kQuitGame);
+    const int return_focus =
+        is_fmv_extract
+            ? kFmvLanguage
+            : (is_voice_restart ? kVoiceLanguage
+                                : (is_lang_restart ? kLanguage
+                                                   : (is_restart ? kRestart : kQuitGame)));
     if (back) {
       s.view = View::kMain;
       s.focus = return_focus;
@@ -706,6 +885,12 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
       if (is_lang_restart) {
         s.pending_language_dirty = false;
         s.pending_language = s.active_language;
+      } else if (is_voice_restart) {
+        s.pending_voice_dirty = false;
+        s.pending_voice_language = s.active_voice_language;
+      } else if (is_fmv_extract) {
+        s.pending_fmv_dirty = false;
+        s.pending_fmv_language = s.active_fmv_language;
       }
       return {};
     }
@@ -714,6 +899,24 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
     else if (v_step != 0) s.confirm_quit_yes = !s.confirm_quit_yes;
     if (confirm) {
       if (s.confirm_quit_yes) {
+        if (is_fmv_extract) {
+          const int fmv = (s.base_region == 1) ? 0 : 1;
+          s.view = View::kMain;
+          s.focus = kFmvLanguage;
+          EnsureMainScrollLocked(s);
+          s.pending_fmv_dirty = false;
+          return {PendingOp::kExtractAndApplyFmv, false, fmv};
+        }
+        if (is_voice_restart) {
+          const int voice = s.alt_voice_available
+                                ? ((s.pending_voice_language == 1) ? 1 : 0)
+                                : s.base_region;
+          s.view = View::kMain;
+          s.focus = kVoiceLanguage;
+          EnsureMainScrollLocked(s);
+          s.pending_voice_dirty = false;
+          return {PendingOp::kApplyVoiceAndRestart, false, voice};
+        }
         if (is_lang_restart) {
           const int lang = NormalizeLanguage(s.pending_language);
           s.view = View::kMain;
@@ -737,6 +940,12 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
       if (is_lang_restart) {
         s.pending_language_dirty = false;
         s.pending_language = s.active_language;
+      } else if (is_voice_restart) {
+        s.pending_voice_dirty = false;
+        s.pending_voice_language = s.active_voice_language;
+      } else if (is_fmv_extract) {
+        s.pending_fmv_dirty = false;
+        s.pending_fmv_language = s.active_fmv_language;
       }
     }
     return {};
@@ -800,7 +1009,82 @@ inline void SetOpen(bool value, bool wait_close_release = false) {
 inline void Toggle(bool wait_close_release = false) {
   auto& s = detail::GetState();
   std::lock_guard lock(s.mutex);
+  if (s.view == View::kExtractingFmv && open.load(std::memory_order_acquire)) return;
   detail::SetOpenLocked(s, !open.load(std::memory_order_acquire), wait_close_release);
+}
+
+inline void BeginFmvExtraction() {
+  auto& s = detail::GetState();
+  std::lock_guard lock(s.mutex);
+  open.store(true, std::memory_order_release);
+  s.view = View::kExtractingFmv;
+  s.focus = kFmvLanguage;
+  detail::EnsureMainScrollLocked(s);
+  s.capturing_action = -1;
+  capturing.store(false, std::memory_order_release);
+  s.dragging_hit = kHitNone;
+  s.hit_rects.clear();
+  s.fmv_extract_bytes_done = 0;
+  s.fmv_extract_bytes_total = 0;
+  s.fmv_extract_files_done = 0;
+  s.fmv_extract_files_total = 0;
+}
+
+inline void UpdateFmvExtractionProgress(uint64_t done, uint64_t total,
+                                        int files_done, int files_total) {
+  auto& s = detail::GetState();
+  std::lock_guard lock(s.mutex);
+  s.fmv_extract_bytes_done = done;
+  s.fmv_extract_bytes_total = total;
+  s.fmv_extract_files_done = files_done;
+  s.fmv_extract_files_total = files_total;
+}
+
+inline void FinishFmvExtraction(bool ok, int applied_fmv_lang, const char* toast_msg,
+                                uint64_t now_ms = 0) {
+  auto& s = detail::GetState();
+  std::lock_guard lock(s.mutex);
+  if (s.view == View::kExtractingFmv) {
+    s.view = View::kMain;
+    s.focus = kFmvLanguage;
+    detail::EnsureMainScrollLocked(s);
+  }
+  s.fmv_extract_bytes_done = 0;
+  s.fmv_extract_bytes_total = 0;
+  s.fmv_extract_files_done = 0;
+  s.fmv_extract_files_total = 0;
+  if (ok) s.alt_fmv_extracted = true;
+  s.active_fmv_language = (applied_fmv_lang == 1) ? 1 : 0;
+  s.pending_fmv_language = s.active_fmv_language;
+  s.pending_fmv_dirty = false;
+  if (toast_msg != nullptr && toast_msg[0] != '\0') {
+    detail::SetToastLocked(s, toast_msg, now_ms);
+  }
+}
+
+inline void SetAudioState(int base_region, int voice_lang, bool alt_voice_avail,
+                          int fmv_lang, bool alt_fmv_extracted) {
+  auto& s = detail::GetState();
+  std::lock_guard lock(s.mutex);
+  s.base_region = (base_region == 1) ? 1 : 0;
+  s.alt_voice_available = alt_voice_avail;
+  s.active_voice_language =
+      alt_voice_avail ? ((voice_lang == 1) ? 1 : 0) : s.base_region;
+  if (!alt_voice_avail || !s.pending_voice_dirty) {
+    s.pending_voice_dirty = false;
+    s.pending_voice_language = s.active_voice_language;
+  }
+  s.alt_fmv_extracted = alt_fmv_extracted;
+  s.active_fmv_language =
+      alt_fmv_extracted ? ((fmv_lang == 1) ? 1 : 0) : s.base_region;
+  if (!alt_fmv_extracted || !s.pending_fmv_dirty) {
+    s.pending_fmv_dirty = false;
+    s.pending_fmv_language = s.active_fmv_language;
+  }
+}
+
+inline void SetVoiceState(int voice_lang, bool jp_available) {
+  SetAudioState(0, voice_lang, jp_available, 0, false);
 }
 
 inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
@@ -814,6 +1098,21 @@ inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
     snap.focus = s.focus;
     snap.main_scroll = s.main_scroll;
     snap.confirm_quit_yes = s.confirm_quit_yes;
+    snap.base_region = s.base_region;
+    snap.alt_voice_available = s.alt_voice_available;
+    snap.jp_voices_available = (s.base_region == 1) || s.alt_voice_available;
+    snap.voice_language = s.active_voice_language;
+    snap.pending_voice_language =
+        (s.alt_voice_available && s.pending_voice_dirty) ? s.pending_voice_language
+                                                         : s.active_voice_language;
+    snap.alt_fmv_extracted = s.alt_fmv_extracted;
+    snap.fmv_language = s.active_fmv_language;
+    snap.pending_fmv_language =
+        s.pending_fmv_dirty ? s.pending_fmv_language : s.active_fmv_language;
+    snap.fmv_extract_bytes_done = s.fmv_extract_bytes_done;
+    snap.fmv_extract_bytes_total = s.fmv_extract_bytes_total;
+    snap.fmv_extract_files_done = s.fmv_extract_files_done;
+    snap.fmv_extract_files_total = s.fmv_extract_files_total;
     snap.language = s.active_language;
     snap.pending_language = s.pending_language_dirty ? s.pending_language : s.active_language;
     snap.wiz_profile = s.wiz_profile;
@@ -926,6 +1225,15 @@ inline void HandleGamepad(const dwg2::input::Raw& raw, int family, uint64_t now_
     std::lock_guard lock(s.mutex);
     detail::SyncLanguageLocked(s, act);
     s.last_gp = raw;
+    if (s.view == View::kExtractingFmv) {
+      s.prev_a = raw.buttons[0];
+      s.prev_b = raw.buttons[1];
+      s.prev_x = raw.buttons[2];
+      s.prev_lb = raw.buttons[9];
+      s.prev_rb = raw.buttons[10];
+      s.prev_gp_close = close_down;
+      return;
+    }
 
     if (s.capturing_action >= 0) {
       if (raw.buttons[4] && !s.blocked_gp.buttons[4]) {
@@ -1028,6 +1336,14 @@ inline void HandleKeyboard(const dwg2::input::Raw& raw, uint64_t now_ms, const A
     std::lock_guard lock(s.mutex);
     detail::SyncLanguageLocked(s, act);
     s.last_kb = raw;
+    if (s.view == View::kExtractingFmv) {
+      s.prev_enter = (raw.keys[13] && !(raw.mods & 4)) || raw.keys[32];
+      s.prev_esc = raw.keys[27];
+      s.prev_back = raw.keys[8];
+      s.prev_del = raw.keys[46];
+      s.prev_kb_close = close_down;
+      return;
+    }
 
     if (s.capturing_action >= 0) {
       if (raw.keys[27] && !s.blocked_keys[27]) {
@@ -1195,7 +1511,7 @@ inline void HandleMouseMove(float vx, float vy, const Actions& act = {}) {
     auto& s = detail::GetState();
     std::lock_guard lock(s.mutex);
     detail::SyncLanguageLocked(s, act);
-    if (s.capturing_action >= 0 || !HitLayoutCurrent(s)) return;
+    if (s.view == View::kExtractingFmv || s.capturing_action >= 0 || !HitLayoutCurrent(s)) return;
 
     if (s.dragging_hit == kHitFovSlider && s.view == View::kMain) {
       const float t = SliderFraction(vx, s.drag_rect);
@@ -1220,15 +1536,23 @@ inline void HandleMouseMove(float vx, float vy, const Actions& act = {}) {
           s.focus = kFps;
         } else if (r.id == kHitPromptChoice) {
           s.focus = kButtonPrompts;
+        } else if (r.id == kHitVoiceChoice) {
+          s.focus = kVoiceLanguage;
+        } else if (r.id == kHitFmvChoice) {
+          s.focus = kFmvLanguage;
         } else if (r.id == kHitLanguageChoice) {
           s.focus = kLanguage;
         } else if (r.id == kHitQuitYes &&
                    (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-                    s.view == View::kConfirmLanguageRestart)) {
+                    s.view == View::kConfirmLanguageRestart ||
+                    s.view == View::kConfirmVoiceRestart ||
+                    s.view == View::kConfirmFmvExtract)) {
           s.confirm_quit_yes = true;
         } else if (r.id == kHitQuitNo &&
                    (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-                    s.view == View::kConfirmLanguageRestart)) {
+                    s.view == View::kConfirmLanguageRestart ||
+                    s.view == View::kConfirmVoiceRestart ||
+                    s.view == View::kConfirmFmvExtract)) {
           s.confirm_quit_yes = false;
         } else if (r.id == kHitWizRow && s.view == View::kControlsWizard && r.sub >= 0 &&
                    r.sub < dwg2::input::Count) {
@@ -1249,7 +1573,9 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
     auto& s = detail::GetState();
     std::lock_guard lock(s.mutex);
     detail::SyncLanguageLocked(s, act);
-    if (s.capturing_action >= 0 || !HitLayoutCurrent(s)) return false;
+    if (s.view == View::kExtractingFmv || s.capturing_action >= 0 || !HitLayoutCurrent(s)) {
+      return false;
+    }
 
     for (auto it = s.hit_rects.rbegin(); it != s.hit_rects.rend(); ++it) {
       const auto& r = *it;
@@ -1262,7 +1588,7 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
         case kHitMainRow:
           if (s.view == View::kMain && r.sub >= 0 && r.sub < kMainItemCount) {
             s.focus = r.sub;
-            cmd = detail::BuildMainActivateLocked(s, r.sub, act, 0);
+            cmd = detail::BuildMainActivateLocked(s, r.sub, act, 0, now_ms);
           }
           break;
         case kHitMainScrollUp:
@@ -1312,6 +1638,24 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
             }
           }
           break;
+        case kHitVoiceChoice:
+          if (s.view == View::kMain) {
+            s.focus = kVoiceLanguage;
+            if (r.sub == -1 || r.sub == -2) {
+              detail::StepVoiceChoiceLocked(s, now_ms);
+            } else if (r.sub == 0) {
+              detail::ActivateVoiceChoiceLocked(s, now_ms);
+            }
+          }
+          break;
+        case kHitFmvChoice:
+          if (s.view == View::kMain) {
+            s.focus = kFmvLanguage;
+            if (r.sub == -1 || r.sub == -2 || r.sub == 0) {
+              cmd = detail::TriggerFmvToggleLocked(s);
+            }
+          }
+          break;
         case kHitLanguageChoice:
           if (s.view == View::kMain) {
             s.focus = kLanguage;
@@ -1321,7 +1665,7 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
               s.pending_language = detail::StepChoice(kLanguageOrder, 5, cur, dir, true);
               s.pending_language_dirty = true;
             } else if (r.sub == 0) {
-              cmd = detail::BuildMainActivateLocked(s, kLanguage, act, 0);
+              cmd = detail::BuildMainActivateLocked(s, kLanguage, act, 0, now_ms);
             }
           }
           break;
@@ -1329,13 +1673,14 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
         case kHitToggleOn:
           if (s.view == View::kMain) {
             s.focus = r.sub;
-            cmd = detail::BuildMainHorizLocked(s, r.sub, r.id == kHitToggleOn ? 1 : -1, act);
+            cmd = detail::BuildMainHorizLocked(s, r.sub, r.id == kHitToggleOn ? 1 : -1, act, now_ms);
           }
           break;
         case kHitQuitYes:
         case kHitQuitNo:
           if (s.view == View::kConfirmQuit || s.view == View::kConfirmRestart ||
-              s.view == View::kConfirmLanguageRestart) {
+              s.view == View::kConfirmLanguageRestart || s.view == View::kConfirmVoiceRestart ||
+              s.view == View::kConfirmFmvExtract) {
             cmd = detail::NavigateLocked(s, 0, r.id == kHitQuitYes ? -1 : 1, true,
                                          false, false, 0, act, now_ms, 0);
           }
@@ -1408,7 +1753,7 @@ inline void HandleMouseWheel(float delta) {
   if (!IsOpen() || delta == 0.0f) return;
   auto& s = detail::GetState();
   std::lock_guard lock(s.mutex);
-  if (s.capturing_action >= 0) return;
+  if (s.view == View::kExtractingFmv || s.capturing_action >= 0) return;
   const int step = delta > 0.0f ? -1 : 1;
   if (s.view == View::kMain) {
     s.main_scroll = std::clamp(s.main_scroll + step, 0, MaxMainScroll());

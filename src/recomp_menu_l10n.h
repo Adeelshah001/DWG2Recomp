@@ -91,6 +91,10 @@ struct Strings {
   const char* prompt_auto;
   const char* prompt_keyboard;
   const char* configure_controls;
+  const char* voice_language_label;
+  const char* fmv_language_label;
+  const char* voice_english;
+  const char* voice_japanese;
   const char* language_label;
 
   const char* version_prefix;
@@ -102,8 +106,14 @@ struct Strings {
   const char* restart_title;
   const char* quit_title;
   const char* lang_restart_title;
+  const char* fmv_extract_title;
+  const char* fmv_extracting_title;
   const char* unsaved_lost;
   const char* lang_restart_body;
+  const char* voice_restart_body;
+  const char* fmv_extract_jp_body;
+  const char* fmv_extract_en_body;
+  const char* fmv_extracting_body;
   const char* yes;
   const char* no;
 
@@ -126,6 +136,7 @@ struct Strings {
   const char* toast_restart_launcher;
   const char* toast_restart_err;
   const char* toast_lang_saved_no_launcher;
+  const char* toast_voice_saved_no_launcher;
   const char* toast_update_launcher;
   const char* toast_update_err;
   const char* toast_update_checking;
@@ -138,6 +149,14 @@ struct Strings {
   const char* toast_save_turbo_err;
   const char* toast_save_prompts_err;
   const char* toast_save_language_err;
+  const char* toast_save_voice_err;
+  const char* toast_save_fmv_err;
+  const char* toast_jp_voices_missing;
+  const char* toast_en_voices_missing;
+  const char* toast_fmv_jp_iso_missing;
+  const char* toast_fmv_usa_iso_missing;
+  const char* toast_fmv_extract_ok;
+  const char* toast_fmv_extract_err;
 
   const char* bind_unbound;
   const char* bind_button_unknown;
@@ -192,6 +211,10 @@ inline constexpr Strings kTables[5] = {
         "Auto",
         "Keyboard",
         "Configure Controls",
+        "Voice Language",
+        "FMV Language",
+        "English",
+        "Japanese",
         "Language",
         "Version: ",
         "Unknown",
@@ -201,8 +224,14 @@ inline constexpr Strings kTables[5] = {
         "Restart Game?",
         "Quit Game?",
         "Restart Required",
+        "FMV Extraction Required",
+        "Extracting FMVs...",
         "Unsaved progress will be lost.",
         "Restart now to apply the new language? Unsaved progress will be lost.",
+        "Restart now to apply the new voice language? Unsaved progress will be lost.",
+        "Japanese FMVs require extracting ~3.0 GB from the JP ISO. Extract now?",
+        "English FMVs require extracting ~2.7 GB from the USA ISO. Extract now?",
+        "Please wait. The game is paused until finished.",
         "Yes",
         "No",
         "Keyboard",
@@ -223,6 +252,7 @@ inline constexpr Strings kTables[5] = {
         "Start via DWG2R.exe to use Restart.",
         "Restart could not be requested.",
         "Language saved. Restart via DWG2R.exe to apply.",
+        "Voice language saved. Restart via DWG2R.exe to apply.",
         "Start via DWG2R.exe to check for updates.",
         "Update request could not be sent.",
         "Checking for updates...",
@@ -235,6 +265,14 @@ inline constexpr Strings kTables[5] = {
         "Could not save Turbo Mode.",
         "Could not save prompt style.",
         "Could not save language setting.",
+        "Could not save voice language setting.",
+        "Failed to save FMV language",
+        "JP voices missing: JP ISO required",
+        "EN voices missing: USA ISO required",
+        "JP ISO required to extract JP FMVs",
+        "USA ISO required to extract EN FMVs",
+        "FMVs extracted. Restart required to apply.",
+        "FMV extraction failed.",
         "Unbound",
         "Button ?",
         "Axis ?",
@@ -293,6 +331,10 @@ inline constexpr Strings kTables[5] = {
         "Auto",
         "Clavier",
         "Configurer les contrôles",
+        "Langue des voix",
+        "Langue des vidéos",
+        "Anglais",
+        "Japonais",
         "Langue",
         "Version : ",
         "Inconnue",
@@ -302,8 +344,14 @@ inline constexpr Strings kTables[5] = {
         "Redémarrer le jeu ?",
         "Quitter le jeu ?",
         "Redémarrage requis",
+        "Extraction vidéo requise",
+        "Extraction des vidéos...",
         "La progression non sauvegardée sera perdue.",
         "Redémarrer pour appliquer la langue ? Progrès non sauvé perdu.",
+        "Redémarrer pour appliquer les voix ? Progrès non sauvé perdu.",
+        "Les vidéos JP demandent ~3.0 Go extraits de l'ISO JP. Extraire ?",
+        "Les vidéos EN demandent ~2.7 Go extraits de l'ISO USA. Extraire ?",
+        "Veuillez patienter. Le jeu est en pause pendant l'opération.",
         "Oui",
         "Non",
         "Clavier",
@@ -324,6 +372,7 @@ inline constexpr Strings kTables[5] = {
         "Lancez via DWG2R.exe pour redémarrer.",
         "Impossible de demander le redémarrage.",
         "Langue enregistrée. Relancez via DWG2R.exe.",
+        "Langue des voix enregistrée. Relancez via DWG2R.exe.",
         "Lancez via DWG2R.exe pour les mises à jour.",
         "Impossible d'envoyer la demande de mise à jour.",
         "Recherche de mises à jour...",
@@ -336,6 +385,14 @@ inline constexpr Strings kTables[5] = {
         "Impossible d'enregistrer le mode Turbo.",
         "Impossible d'enregistrer le style d'icônes.",
         "Impossible d'enregistrer la langue.",
+        "Impossible d'enregistrer la langue des voix.",
+        "Impossible d'enregistrer la langue vidéo.",
+        "Voix JP absentes : ISO JP requis",
+        "Voix EN absentes : ISO USA requis",
+        "ISO JP requis pour extraire les vidéos JP",
+        "ISO USA requis pour extraire les vidéos EN",
+        "Vidéos extraites. Redémarrage requis.",
+        "Échec de l'extraction vidéo.",
         "Non assigné",
         "Bouton ?",
         "Axe ?",
@@ -394,6 +451,10 @@ inline constexpr Strings kTables[5] = {
         "Auto",
         "Tastatur",
         "Steuerung anpassen",
+        "Sprachausgabe",
+        "Videosprache",
+        "Englisch",
+        "Japanisch",
         "Sprache",
         "Version: ",
         "Unbekannt",
@@ -403,8 +464,14 @@ inline constexpr Strings kTables[5] = {
         "Spiel neu starten?",
         "Spiel beenden?",
         "Neustart erforderlich",
+        "Video-Extraktion erforderlich",
+        "Extrahiere Videos...",
         "Nicht gespeicherter Fortschritt geht verloren.",
         "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
+        "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
+        "JP-Videos extrahieren ~3.0 GB aus der JP-ISO. Jetzt extrahieren?",
+        "EN-Videos extrahieren ~2.7 GB aus der USA-ISO. Jetzt extrahieren?",
+        "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
         "Ja",
         "Nein",
         "Tastatur",
@@ -425,6 +492,7 @@ inline constexpr Strings kTables[5] = {
         "Für Neustart über DWG2R.exe starten.",
         "Neustart konnte nicht angefordert werden.",
         "Sprache gespeichert. Über DWG2R.exe neu starten.",
+        "Sprachausgabe gespeichert. Über DWG2R.exe neu starten.",
         "Für Updates über DWG2R.exe starten.",
         "Update-Anfrage fehlgeschlagen.",
         "Suche nach Updates...",
@@ -437,6 +505,14 @@ inline constexpr Strings kTables[5] = {
         "Turbo-Modus konnte nicht gespeichert werden.",
         "Symbolstil konnte nicht gespeichert werden.",
         "Sprache konnte nicht gespeichert werden.",
+        "Sprachausgabe konnte nicht gespeichert werden.",
+        "Videosprache konnte nicht gespeichert werden.",
+        "JP-Stimmen fehlen: JP-ISO erforderlich",
+        "EN-Stimmen fehlen: USA-ISO erforderlich",
+        "JP-ISO für JP-Videos erforderlich",
+        "USA-ISO für EN-Videos erforderlich",
+        "Videos extrahiert. Neustart erforderlich.",
+        "Video-Extraktion fehlgeschlagen.",
         "Nicht belegt",
         "Taste ?",
         "Achse ?",
@@ -495,6 +571,10 @@ inline constexpr Strings kTables[5] = {
         "Auto",
         "Tastiera",
         "Configura comandi",
+        "Lingua voci",
+        "Lingua filmati",
+        "Inglese",
+        "Giapponese",
         "Lingua",
         "Versione: ",
         "Sconosciuta",
@@ -504,8 +584,14 @@ inline constexpr Strings kTables[5] = {
         "Riavviare il gioco?",
         "Uscire dal gioco?",
         "Riavvio richiesto",
+        "Estrazione filmati richiesta",
+        "Estrazione filmati...",
         "I progressi non salvati andranno persi.",
         "Riavviare per applicare la lingua? I dati non salvati si perdono.",
+        "Riavviare per applicare le voci? I dati non salvati si perdono.",
+        "I filmati JP richiedono ~3.0 GB estratti dall'ISO JP. Estrarre?",
+        "I filmati EN richiedono ~2.7 GB estratti dall'ISO USA. Estrarre?",
+        "Attendere. Il gioco è in pausa fino al termine.",
         "Sì",
         "No",
         "Tastiera",
@@ -526,6 +612,7 @@ inline constexpr Strings kTables[5] = {
         "Avvia da DWG2R.exe per riavviare.",
         "Impossibile richiedere il riavvio.",
         "Lingua salvata. Riavvia da DWG2R.exe.",
+        "Lingua voci salvata. Riavvia da DWG2R.exe.",
         "Avvia da DWG2R.exe per gli aggiornamenti.",
         "Richiesta aggiornamento non inviata.",
         "Ricerca aggiornamenti...",
@@ -538,6 +625,14 @@ inline constexpr Strings kTables[5] = {
         "Impossibile salvare modalità Turbo.",
         "Impossibile salvare stile pulsanti.",
         "Impossibile salvare la lingua.",
+        "Impossibile salvare la lingua voci.",
+        "Impossibile salvare la lingua filmati.",
+        "Voci JP assenti: ISO JP richiesto",
+        "Voci EN assenti: ISO USA richiesto",
+        "ISO JP richiesto per estrarre filmati JP",
+        "ISO USA richiesto per estrarre filmati EN",
+        "Filmati estratti. Riavvio richiesto.",
+        "Estrazione filmati non riuscita.",
         "Non assegnato",
         "Pulsante ?",
         "Asse ?",
@@ -596,6 +691,10 @@ inline constexpr Strings kTables[5] = {
         "Auto",
         "Teclado",
         "Configurar controles",
+        "Idioma de voces",
+        "Idioma de videos",
+        "Inglés",
+        "Japonés",
         "Idioma",
         "Versión: ",
         "Desconocida",
@@ -605,8 +704,14 @@ inline constexpr Strings kTables[5] = {
         "¿Reiniciar el juego?",
         "¿Salir del juego?",
         "Reinicio necesario",
+        "Extracción de videos",
+        "Extrayendo videos...",
         "Se perderá el progreso no guardado.",
         "¿Reiniciar para aplicar el idioma? Se perderá lo no guardado.",
+        "¿Reiniciar para aplicar las voces? Se perderá lo no guardado.",
+        "Los videos JP extraen ~3.0 GB del ISO JP. ¿Extraer ahora?",
+        "Los videos EN extraen ~2.7 GB del ISO USA. ¿Extraer ahora?",
+        "Espera. El juego está en pausa hasta terminar.",
         "Sí",
         "No",
         "Teclado",
@@ -627,6 +732,7 @@ inline constexpr Strings kTables[5] = {
         "Inicia con DWG2R.exe para reiniciar.",
         "No se pudo solicitar el reinicio.",
         "Idioma guardado. Reinicia con DWG2R.exe.",
+        "Idioma de voces guardado. Reinicia con DWG2R.exe.",
         "Inicia con DWG2R.exe para buscar actualizaciones.",
         "No se pudo enviar la solicitud.",
         "Buscando actualizaciones...",
@@ -639,6 +745,14 @@ inline constexpr Strings kTables[5] = {
         "No se pudo guardar modo Turbo.",
         "No se pudo guardar estilo de iconos.",
         "No se pudo guardar el idioma.",
+        "No se pudo guardar el idioma de voces.",
+        "No se pudo guardar el idioma de videos.",
+        "Faltan voces JP: requiere ISO JP",
+        "Faltan voces EN: requiere ISO USA",
+        "ISO JP necesario para extraer videos JP",
+        "ISO USA necesario para extraer videos EN",
+        "Videos extraídos. Reinicio necesario.",
+        "Error al extraer los videos.",
         "Sin asignar",
         "Botón ?",
         "Eje ?",
@@ -665,6 +779,11 @@ inline constexpr Strings kTables[5] = {
 };
 
 inline const Strings& Get(int lang) { return kTables[LanguageIndex(lang)]; }
+
+inline const char* VoiceLanguageName(int lang, int voice_lang) {
+  const auto& s = Get(lang);
+  return voice_lang == 1 ? s.voice_japanese : s.voice_english;
+}
 
 inline std::string PromptStyleLabel(int lang, int style) {
   const auto& s = Get(lang);

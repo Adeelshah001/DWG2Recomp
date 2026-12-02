@@ -1,0 +1,103 @@
+--- a/src/filesystem/virtual_file_system.cpp
++++ b/src/filesystem/virtual_file_system.cpp
+@@ -14,6 +14,7 @@
+ #include <rex/string.h>
+ 
+ #include <rex/filesystem/devices/host_path_entry.h>
++#include "voice_control.h"
+ 
+ REXCVAR_DEFINE_BOOL(allow_game_relative_writes, false, "Filesystem",
+                     "Not useful to non-developers. Allows code to write to paths "
+@@ -21,6 +22,32 @@
+                     "generating test data to compare with original hardware.");
+ 
+ namespace rex::filesystem {
++
++namespace {
++Entry* ResolveAltOverlayLocked(const std::vector<std::unique_ptr<Device>>& devices,
++                               std::string_view normalized_path) {
++  constexpr std::string_view kPart1 = "\\Device\\Harddisk0\\Partition1\\";
++  if (!rex::string::utf8_starts_with_case(normalized_path, kPart1)) {
++    return nullptr;
++  }
++  const auto tail = normalized_path.substr(kPart1.size());
++  std::string_view target_mount;
++  if (dwg2::voice::ShouldRedirectVoice() && dwg2::voice::IsVoiceArchiveRelPath(tail)) {
++    target_mount = "\\Device\\Harddisk0\\PartitionAltVoice";
++  } else if (dwg2::voice::ShouldRedirectFmv() && dwg2::voice::IsMovieRelPath(tail)) {
++    target_mount = "\\Device\\Harddisk0\\PartitionAltMovies";
++  } else {
++    return nullptr;
++  }
++  auto alt_it = std::find_if(devices.cbegin(), devices.cend(), [target_mount](const auto& d) {
++    return d->mount_path() == target_mount;
++  });
++  if (alt_it == devices.cend()) {
++    return nullptr;
++  }
++  return (*alt_it)->ResolvePath(normalized_path.substr(kPart1.size() - 1));
++}
++}  // namespace
+ 
+ VirtualFileSystem::VirtualFileSystem() {}
+ 
+@@ -113,6 +140,11 @@
+   bool had_symlink = ResolveSymbolicLink(normalized_path, resolved_path);
+   if (had_symlink) {
+     normalized_path = resolved_path;
++  }
++
++  if (auto* alt_entry = ResolveAltOverlayLocked(devices_, normalized_path)) {
++    REXFS_TRACE("VFS alt language redirect '{}' -> '{}'", path, alt_entry->absolute_path());
++    return alt_entry;
+   }
+ 
+   // Find the device.
+@@ -215,18 +247,35 @@
+   Entry* parent_entry = nullptr;
+   Entry* entry = nullptr;
+ 
+-  auto base_path = rex::string::utf8_find_base_guest_path(path);
+-  if (!base_path.empty()) {
+-    parent_entry = !root_entry ? ResolvePath(base_path) : root_entry->ResolvePath(base_path);
+-    if (!parent_entry) {
+-      *out_action = FileAction::kDoesNotExist;
+-      return X_STATUS_NO_SUCH_FILE;
+-    }
+-
+-    auto file_name = rex::string::utf8_find_name_from_guest_path(path);
+-    entry = parent_entry->GetChild(file_name);
+-  } else {
+-    entry = !root_entry ? ResolvePath(path) : root_entry->GetChild(path);
++  if (!root_entry && creation_disposition == FileDisposition::kOpen &&
++      (dwg2::voice::ShouldRedirectVoice() || dwg2::voice::ShouldRedirectFmv())) {
++    auto global_lock = global_critical_region_.Acquire();
++    auto normalized = rex::string::utf8_canonicalize_guest_path(path);
++    std::string resolved;
++    if (ResolveSymbolicLink(normalized, resolved)) {
++      normalized = resolved;
++    }
++    if (auto* alt_entry = ResolveAltOverlayLocked(devices_, normalized)) {
++      entry = alt_entry;
++      parent_entry = alt_entry->parent();
++      REXFS_TRACE("VFS alt language open '{}' -> '{}'", path, alt_entry->absolute_path());
++    }
++  }
++
++  if (!entry) {
++    auto base_path = rex::string::utf8_find_base_guest_path(path);
++    if (!base_path.empty()) {
++      parent_entry = !root_entry ? ResolvePath(base_path) : root_entry->ResolvePath(base_path);
++      if (!parent_entry) {
++        *out_action = FileAction::kDoesNotExist;
++        return X_STATUS_NO_SUCH_FILE;
++      }
++
++      auto file_name = rex::string::utf8_find_name_from_guest_path(path);
++      entry = parent_entry->GetChild(file_name);
++    } else {
++      entry = !root_entry ? ResolvePath(path) : root_entry->GetChild(path);
++    }
+   }
+ 
+   if (entry) {

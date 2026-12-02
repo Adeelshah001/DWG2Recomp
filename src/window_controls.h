@@ -6,6 +6,7 @@
 #include <fstream>
 #include <filesystem>
 #include <map>
+#include <thread>
 #include <rex/ui/window_sdl.h>
 #include "prompt_control.h"
 extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
@@ -15,6 +16,7 @@ extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
 #include "input_ui.h"
 #include "recomp_menu_l10n.h"
 #include "recomp_menu_state.h"
+#include "voice_control.h"
 #include "build_version.h"
 #include "player_settings.h"
 #include "display_preferences.h"
@@ -43,6 +45,10 @@ extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==6)return dwg2::video::fps_counter.load()?1:0;
   if(key==7)return dwg2::video::turbo.load()?1:0;
   if(key==8)return active_language.load();
+  if(key==9)return dwg2::voice::ActiveLanguage();
+  if(key==10)return dwg2::voice::JpAvailable()?1:0;
+  if(key==11)return dwg2::voice::ActiveFmvLanguage();
+  if(key==12)return dwg2::voice::AltFmvExtracted()?1:0;
   return -1;
 }
 constexpr UINT kScale1 = 41011, kScale3 = 41013;
@@ -88,7 +94,19 @@ struct State {
   int last_gp_family = 2;
   bool was_menu_open = false;
   std::string cached_version;
+  std::thread fmv_thread;
+  bool fmv_was_paused = false;
+  int fmv_target_lang = 0;
 };
+inline std::atomic<bool> g_fmv_extract_running{false};
+inline std::atomic<bool> g_fmv_extract_cancel{false};
+inline void JoinFmvExtractThread(State* s) {
+  g_fmv_extract_cancel.store(true, std::memory_order_release);
+  if (s && s->fmv_thread.joinable()) {
+    s->fmv_thread.join();
+  }
+  g_fmv_extract_running.store(false, std::memory_order_release);
+}
 // Poll the same standardized SDL devices as the game while its launcher prompt
 // owns foreground focus. No guest input mapping or audio state is changed.
 inline void PollUpdatePrompt(State* state) {
@@ -227,6 +245,123 @@ inline std::string ApplyLanguageAndRestart(HWND hwnd, int lang) {
   }
   return {};
 }
+inline std::filesystem::path Utf8Path(const std::string& utf8) {
+  if(utf8.empty())return {};
+  const int wlen=MultiByteToWideChar(CP_UTF8,0,utf8.data(),int(utf8.size()),nullptr,0);
+  if(wlen<=0)return std::filesystem::path(utf8);
+  std::wstring ws(size_t(wlen),L'\0');
+  MultiByteToWideChar(CP_UTF8,0,utf8.data(),int(utf8.size()),ws.data(),wlen);
+  return std::filesystem::path(ws);
+}
+inline std::string ApplyVoiceAndRestart(HWND hwnd, int voice_lang) {
+  const int cur_lang = active_language.load();
+  const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
+  const int base = dwg2::voice::BaseRegion();
+  const int req = (voice_lang == dwg2::voice::kJapanese) ? dwg2::voice::kJapanese : dwg2::voice::kEnglish;
+  const int target = (req == base || dwg2::voice::AltVoiceAvailable()) ? req : base;
+  if(!dwg2::settings::Update(SettingsPath(),{{"general/voice_language",std::to_string(target)}})) {
+    return t.toast_save_voice_err;
+  }
+  const auto err = RequestRestart(hwnd,cur_lang);
+  if(!err.empty()) {
+    return err == t.toast_restart_launcher ? std::string(t.toast_voice_saved_no_launcher) : err;
+  }
+  return {};
+}
+inline std::string ApplyFmvLive(int fmv_lang) {
+  const int cur_lang = active_language.load();
+  const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
+  const int base = dwg2::voice::BaseRegion();
+  const int req = (fmv_lang == dwg2::voice::kJapanese) ? dwg2::voice::kJapanese : dwg2::voice::kEnglish;
+  const int target = (req == base || dwg2::voice::AltFmvExtracted()) ? req : base;
+  if(!dwg2::settings::Update(SettingsPath(),{{"general/fmv_language",std::to_string(target)}})) {
+    return t.toast_save_fmv_err;
+  }
+  dwg2::voice::SetActiveFmvLanguage(target);
+  return {};
+}
+inline void RequestRecompMenuPaint(State* s) {
+  const bool queued = s->owner->RequestForcedPaintFromUIThread();
+  s->was_menu_open = dwg2::recomp_menu::IsOpen() || !queued;
+}
+inline std::string ExtractAndApplyFmv(HWND hwnd, State* s, int fmv_lang) {
+  const int cur_lang = active_language.load();
+  const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
+  const int base = dwg2::voice::BaseRegion();
+  const int alt = (base == dwg2::voice::kJapanese) ? dwg2::voice::kEnglish : dwg2::voice::kJapanese;
+  if(fmv_lang != alt)return ApplyFmvLive(fmv_lang);
+  const auto iso = dwg2::voice::AltFmvIsoPath();
+  if(iso.empty()) {
+    return base == dwg2::voice::kJapanese ? std::string(t.toast_fmv_usa_iso_missing)
+                                          : std::string(t.toast_fmv_jp_iso_missing);
+  }
+  bool expected = false;
+  if(!g_fmv_extract_running.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    return {};
+  }
+  if(s->fmv_thread.joinable())s->fmv_thread.join();
+  g_fmv_extract_cancel.store(false, std::memory_order_release);
+  s->fmv_was_paused = dwg2::pause::Requested();
+  s->fmv_target_lang = alt;
+  dwg2::pause::Set(true, rex::chrono::Clock::QueryHostTickCount());
+  Sync(s->owner);
+  dwg2::recomp_menu::BeginFmvExtraction();
+  RequestRecompMenuPaint(s);
+
+  const auto dest_dir = dwg2::voice::AltMoviesRoot() / "Res" / "Movie";
+  s->fmv_thread = std::thread([hwnd, iso, dest_dir, alt]() {
+    ULONGLONG last_tick = 0;
+    int last_pct = -1;
+    int last_files = -1;
+    auto progress_cb = [&](uint64_t done, uint64_t total, int files_done, int files_total) {
+      dwg2::recomp_menu::UpdateFmvExtractionProgress(done, total, files_done, files_total);
+      const int pct = total > 0 ? int((done * 100ULL) / total) : 0;
+      const ULONGLONG now = GetTickCount64();
+      if(last_tick == 0 || (now - last_tick) >= 60 || pct != last_pct || files_done != last_files) {
+        last_tick = now;
+        last_pct = pct;
+        last_files = files_done;
+        PostMessageW(hwnd, WM_APP + 0x21C, 0, 0);
+      }
+    };
+    const int extracted = dwg2::voice::ExtractMoviesFromIso(iso, dest_dir, progress_cb, &g_fmv_extract_cancel);
+    const bool cancelled = g_fmv_extract_cancel.load(std::memory_order_acquire);
+    if(!cancelled) {
+      const bool saved = extracted > 0 &&
+          dwg2::settings::Update(SettingsPath(), {{"general/fmv_language", std::to_string(alt)}});
+      PostMessageW(hwnd, WM_APP + 0x21D, saved ? 1 : 0, extracted > 0 ? 1 : 0);
+    }
+    g_fmv_extract_running.store(false, std::memory_order_release);
+  });
+  return {};
+}
+inline void CompleteFmvExtraction(HWND hwnd, State* s, bool saved_ok, bool extracted_ok) {
+  if(s->fmv_thread.joinable())s->fmv_thread.join();
+  if(g_fmv_extract_cancel.load(std::memory_order_acquire))return;
+  const int cur_lang = active_language.load();
+  const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
+  const ULONGLONG now_ms = GetTickCount64();
+  if(extracted_ok && saved_ok) {
+    dwg2::voice::alt_fmv_extracted.store(true, std::memory_order_release);
+    dwg2::voice::SetActiveFmvLanguage(s->fmv_target_lang);
+    const auto err = RequestRestart(hwnd, cur_lang);
+    if(err.empty()) {
+      dwg2::recomp_menu::FinishFmvExtraction(true, s->fmv_target_lang, "", now_ms);
+    } else {
+      if(!s->fmv_was_paused)dwg2::pause::Set(false, rex::chrono::Clock::QueryHostTickCount());
+      Sync(s->owner);
+      const std::string msg =
+          (err == t.toast_restart_launcher) ? std::string(t.toast_fmv_extract_ok) : err;
+      dwg2::recomp_menu::FinishFmvExtraction(true, s->fmv_target_lang, msg.c_str(), now_ms);
+    }
+  } else {
+    if(!s->fmv_was_paused)dwg2::pause::Set(false, rex::chrono::Clock::QueryHostTickCount());
+    Sync(s->owner);
+    const char* msg = extracted_ok ? t.toast_save_fmv_err : t.toast_fmv_extract_err;
+    dwg2::recomp_menu::FinishFmvExtraction(false, dwg2::voice::ActiveFmvLanguage(), msg, now_ms);
+  }
+  RequestRecompMenuPaint(s);
+}
 inline std::string RequestCheckUpdates(int lang = dwg2::recomp_menu::kLangEnglish) {
   const auto& t = dwg2::recomp_menu::l10n::Get(lang);
   wchar_t name[128]{};DWORD length=GetEnvironmentVariableW(L"DWG2_UPDATE_EVENT",name,128);
@@ -255,6 +390,9 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.set_vsync=[hwnd,t](bool on){return ApplyVsync(hwnd,on,false)?std::string{}:std::string(t.toast_save_vsync_err);};
   act.set_turbo=[hwnd,s,t](bool on){return ApplyTurbo(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_turbo_err);};
   act.set_prompts=[hwnd,s,t](int c){return ApplyPrompts(hwnd,s->owner,c,dwg2::prompts::hud_correction.load(),false)?std::string{}:std::string(t.toast_save_prompts_err);};
+  act.apply_voice_language=[hwnd](int new_voice){return ApplyVoiceAndRestart(hwnd,new_voice);};
+  act.set_fmv_language=[](int new_fmv){return ApplyFmvLive(new_fmv);};
+  act.extract_and_apply_fmv=[hwnd,s](int new_fmv){return ExtractAndApplyFmv(hwnd,s,new_fmv);};
   act.apply_language=[hwnd](int new_lang){return ApplyLanguageAndRestart(hwnd,new_lang);};
   act.check_updates=[lang]{return RequestCheckUpdates(lang);};
   act.save_controls=[t](const std::array<dwg2::input::Profile,3>& p){return dwg2::input::SavePlayerControls(p)?std::string{}:std::string(t.toast_save_err);};
@@ -269,13 +407,15 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.turbo=[]{return dwg2::video::turbo.load();};
   act.prompt_choice=[]{return dwg2::prompts::choice.load();};
   act.prompt_style=[]{return dwg2::prompts::Effective();};
+  act.base_region=[]{return dwg2::voice::BaseRegion();};
+  act.voice_language=[]{return dwg2::voice::ActiveLanguage();};
+  act.jp_voices_available=[]{return dwg2::voice::JpAvailable();};
+  act.alt_voice_available=[]{return dwg2::voice::AltVoiceAvailable();};
+  act.fmv_language=[]{return dwg2::voice::ActiveFmvLanguage();};
+  act.alt_fmv_extracted=[]{return dwg2::voice::AltFmvExtracted();};
   act.language=[]{return active_language.load();};
   act.version_text=[s]{return s->cached_version;};
   return act;
-}
-inline void RequestRecompMenuPaint(State* s) {
-  const bool queued = s->owner->RequestForcedPaintFromUIThread();
-  s->was_menu_open = dwg2::recomp_menu::IsOpen() || !queued;
 }
 inline void PollRecompMenu(HWND hwnd,State* s) {
   if(GetForegroundWindow()!=hwnd||dwg2::input::editing.load()||dwg2::update_modal::Active()) {
@@ -375,8 +515,10 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return 0;
   }
   if(msg==WM_APP+0x218) {
-    dwg2::recomp_menu::Toggle();
-    RequestRecompMenuPaint(s);
+    if(!g_fmv_extract_running.load(std::memory_order_acquire)) {
+      dwg2::recomp_menu::Toggle();
+      RequestRecompMenuPaint(s);
+    }
     return 0;
   }
   if(msg==WM_APP+0x219) {
@@ -384,12 +526,22 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return 0;
   }
   if(msg==WM_APP+0x21A) {
-    TogglePause(s);
-    RequestRecompMenuPaint(s);
+    if(!g_fmv_extract_running.load(std::memory_order_acquire)) {
+      TogglePause(s);
+      RequestRecompMenuPaint(s);
+    }
     return 0;
   }
   if(msg==WM_APP+0x21B) {
     if(wp<=1)ApplyTurbo(hwnd,s->owner,wp!=0,true);
+    return 0;
+  }
+  if(msg==WM_APP+0x21C) {
+    RequestRecompMenuPaint(s);
+    return 0;
+  }
+  if(msg==WM_APP+0x21D) {
+    CompleteFmvExtraction(hwnd,s,wp!=0,lp!=0);
     return 0;
   }
   if(msg==WM_SIZE)dwg2::recomp_menu::InvalidateHitRects();
@@ -456,11 +608,15 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
       static_cast<rex::ui::SDLWindowedAppContext&>(s->owner->app_context()).PumpNativeLoop();
     return 0;
   }
-  if(msg==WM_CLOSE)dwg2::pause::Shutdown(rex::chrono::Clock::QueryHostTickCount());
+  if(msg==WM_CLOSE) {
+    g_fmv_extract_cancel.store(true,std::memory_order_release);
+    dwg2::pause::Shutdown(rex::chrono::Clock::QueryHostTickCount());
+  }
   if (msg == WM_SYSKEYDOWN && wp == VK_RETURN && !(lp & (1LL << 30))) {
     SetFullscreen(s,!s->owner->IsFullscreen()); return 0;
   }
   if (msg == WM_NCDESTROY) {
+    JoinFmvExtractThread(s);
     dwg2::recomp_menu::SetOpen(false);
     graphics_window.store(nullptr);graphics_pending.store(0);
     if(s->update_background)SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,s->update_had_background?s->update_previous_background.c_str():nullptr);
@@ -511,10 +667,21 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
      rex::cvar::SetFlagByName("user_language",std::to_string(lang));
    }
    active_language.store(lang);}
+  {const int voice_lang=dwg2::settings::Integer(preferences,"general","voice_language",-1,-1,1);
+   const int fmv_lang=dwg2::settings::Integer(preferences,"general","fmv_language",-1,-1,1);
+   const auto jp_iso=Utf8Path(preferences.Get("general","jp_iso"));
+   const auto usa_iso=Utf8Path(preferences.Get("general","usa_iso"));
+   dwg2::voice::Configure(voice_lang,dwg2::settings::Path().parent_path(),fmv_lang,jp_iso,usa_iso);
+   dwg2::recomp_menu::SetAudioState(dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),
+                                    dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),
+                                    dwg2::voice::AltFmvExtracted());
+   if(voice_lang>=0&&voice_lang!=dwg2::voice::BaseRegion()&&!dwg2::voice::AltVoiceAvailable()) {
+     REXLOG_WARN("DWG2 voice language: alternate voice ({}) requested in settings.ini, but no valid alternate ISO or LINKDATA.ANS was found; falling back to base region {}",voice_lang,dwg2::voice::BaseRegion());
+   }}
   Sync(owner);
   {int scale=dwg2::settings::Integer(preferences,"graphics","resolution_scale",1,1,3);if(scale<1||scale>3)scale=1;graphics_scale.store(scale);}
   if(!dwg2::input::Load())MessageBoxW(hwnd,L"settings.ini could not be read. Default mappings are active; the file is preserved until you save new mappings.",L"Controls",MB_ICONWARNING);
-  REXLOG_INFO("DWG2 settings.ini loaded: lang={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} prompts={} hud_correction={}",active_language.load(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
+  REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
 }
 }  // namespace dwg2::controls
 #endif

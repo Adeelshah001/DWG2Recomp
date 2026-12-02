@@ -23,6 +23,7 @@
 #include "runtime_pause.h"
 #include "startup_load.h"
 #include "video_control.h"
+#include "voice_control.h"
 #include "xma_synchronization.h"
 #include <array>
 #include <chrono>
@@ -183,6 +184,26 @@ int main() {
   ss.stride = 0x000A4000;
   ss.data_offset = 64;
   CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+  ss.caller = dwg2::saving::kResultsSaveCaller;
+  CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+  ss.caller = 0x8216D360;
+  CHECK(dwg2::saving::CanSaveFirstSlot(ss) && !dwg2::saving::IsMissionSaveCaller(ss.caller));
+  ss.caller = 0x82168934;
+  CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
+  ss.caller = dwg2::saving::kResultsSaveCaller;
+  ss.magic = 0;
+  CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
+  CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 5));
+  CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 4));
+  CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 1));
+  for (uint32_t state = 1; state <= 7; ++state)
+    CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, state, 5));
+  CHECK(!dwg2::saving::CanStartResultsSave(0, 0, 5));
+  CHECK(dwg2::saving::CanShortenMissionSaveMessage(8, 1, 1));
+  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(7, 1, 1));
+  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(0, 0, 1));
+  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 2, 1));
+  CHECK(!dwg2::saving::CanShortenMissionSaveMessage(8, 1, 0));
 
   // XMA2 packet offset bounds and 3-stream interleaved skip traversal checks.
   CHECK(!dwg2::xma::HasFrameStart(31));
@@ -532,9 +553,12 @@ int main() {
     const std::array<dwg2::input::Profile, 3> saved_profiles = {
         dwg2::input::Get(0), dwg2::input::Get(1), dwg2::input::Get(2)};
     bool m_paused = false, m_full = false, m_fps_cnt = false, m_vsync = false, m_turbo = false,
-         m_quit = false;
-    int m_res = 1, m_fov = 0, m_fps = 60, m_prompts = 0, m_lang = 1, m_save_calls = 0,
-        m_restarts = 0, m_lang_restarts = 0, m_update_checks = 0, m_turbo_set_calls = 0;
+         m_quit = false, m_jp_avail = false, m_alt_fmv_extracted = false, m_extract_should_fail = false;
+    int m_res = 1, m_fov = 0, m_fps = 60, m_prompts = 0, m_base_region = 0, m_voice = 0,
+        m_fmv = 0, m_lang = 1, m_save_calls = 0, m_restarts = 0, m_voice_restarts = 0,
+        m_fmv_live_calls = 0, m_fmv_extract_calls = 0, m_lang_restarts = 0,
+        m_update_checks = 0, m_turbo_set_calls = 0;
+    std::string m_extract_toast_override;
 
     dwg2::recomp_menu::Actions act{};
     act.restart = [&]() -> std::string { ++m_restarts; return "Restart unavailable."; };
@@ -549,6 +573,26 @@ int main() {
     act.set_vsync = [&](bool v) -> std::string { m_vsync = v; return {}; };
     act.set_turbo = [&](bool v) -> std::string { ++m_turbo_set_calls; m_turbo = v; return {}; };
     act.set_prompts = [&](int p) -> std::string { m_prompts = p; return {}; };
+    act.apply_voice_language = [&](int v) -> std::string {
+      m_voice = v;
+      ++m_voice_restarts;
+      return {};
+    };
+    act.set_fmv_language = [&](int f) -> std::string {
+      m_fmv = f;
+      ++m_fmv_live_calls;
+      return {};
+    };
+    act.extract_and_apply_fmv = [&](int f) -> std::string {
+      ++m_fmv_extract_calls;
+      if (!m_extract_toast_override.empty()) return m_extract_toast_override;
+      if (m_extract_should_fail) {
+        return dwg2::recomp_menu::l10n::Get(m_lang).toast_fmv_extract_err;
+      }
+      m_alt_fmv_extracted = true;
+      m_fmv = f;
+      return dwg2::recomp_menu::l10n::Get(m_lang).toast_fmv_extract_ok;
+    };
     act.apply_language = [&](int lang) -> std::string {
       m_lang = lang;
       ++m_lang_restarts;
@@ -567,9 +611,17 @@ int main() {
     act.vsync = [&]() { return m_vsync; };
     act.turbo = [&]() { return m_turbo; };
     act.prompt_choice = [&]() { return m_prompts; };
+    act.base_region = [&]() { return m_base_region; };
+    act.voice_language = [&]() { return m_voice; };
+    act.jp_voices_available = [&]() { return m_jp_avail; };
+    act.alt_voice_available = [&]() { return m_jp_avail; };
+    act.fmv_language = [&]() { return m_fmv; };
+    act.alt_fmv_extracted = [&]() { return m_alt_fmv_extracted; };
     act.language = [&]() { return m_lang; };
 
-    CHECK(dwg2::recomp_menu::kMainItemCount == 14);
+    CHECK(dwg2::recomp_menu::kMainItemCount == 16);
+    CHECK(dwg2::recomp_menu::kMainRowCount == 14);
+    CHECK(dwg2::recomp_menu::MaxMainScroll() == 5);
     dwg2::recomp_menu::SetOpen(false);
     CHECK(!dwg2::recomp_menu::IsOpen());
     dwg2::recomp_menu::Toggle(false);
@@ -775,6 +827,142 @@ int main() {
     kb_tap(13);
     CHECK(m_prompts == 1);
 
+    // Voice Language selector: when alt voices are unavailable, keeps base region + shows missing
+    // ISO toast with no restart popup; when available, cycles 0<->1 and opens Restart Required.
+    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kVoiceLanguage) kb_tap(40);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_voice_language == 0);
+    kb_tap(39);  // Right while !m_jp_avail -> stays English, sets missing-JP toast, stays in kMain
+    {
+      const auto vs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(vs.view == dwg2::recomp_menu::View::kMain);
+      CHECK(vs.pending_voice_language == 0 && m_voice == 0 && m_voice_restarts == 0);
+      CHECK(vs.toast == "JP voices missing: JP ISO required");
+      CHECK(vs.toast == dwg2::recomp_menu::l10n::Get(1).toast_jp_voices_missing);
+    }
+    kb_tap(13);  // Confirm while !m_jp_avail -> stays in kMain
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_voice_restarts == 0);
+
+    m_jp_avail = true;
+    kb_tap(13);  // Unchanged (0 == 0) -> stays in kMain
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    kb_tap(39);  // 0 -> 1 (Japanese) without restarting
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_voice_language == 1);
+    CHECK(m_voice == 0 && m_voice_restarts == 0);
+    kb_tap(13);  // Confirm -> Restart Required modal (default No)
+    {
+      const auto vs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(vs.view == dwg2::recomp_menu::View::kConfirmVoiceRestart && !vs.confirm_quit_yes);
+    }
+    kb_tap(13);  // Confirm No -> returns to kMain, reverts pending_voice_language
+    CHECK(m_voice_restarts == 0 && m_voice == 0);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_voice_language == 0);
+    kb_tap(39);  // 0 -> 1
+    kb_tap(13);  // Open modal
+    kb_tap(27);  // Esc -> cancels & reverts
+    CHECK(m_voice_restarts == 0 && dwg2::recomp_menu::Snapshot(act, now).pending_voice_language == 0);
+    kb_tap(39);  // 0 -> 1
+    kb_tap(13);  // Open modal
+    kb_tap(37);  // Left -> Yes
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).confirm_quit_yes);
+    kb_tap(13);  // Confirm Yes -> applies voice 1 & triggers restart
+    CHECK(m_voice == 1 && m_voice_restarts == 1);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    m_voice = 0;
+
+    // FMV Language selector (directly below Voice Language, above Language):
+    // EN base, !m_alt_fmv_extracted -> switching to JP opens kConfirmFmvExtract (default No).
+    kb_tap(40);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).focus == dwg2::recomp_menu::kFmvLanguage);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_fmv_language == 0);
+    kb_tap(39);  // Right -> opens JP FMV extraction warning popup (default No)
+    {
+      const auto fs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(fs.view == dwg2::recomp_menu::View::kConfirmFmvExtract && !fs.confirm_quit_yes);
+      CHECK(fs.pending_fmv_language == 1);
+    }
+    kb_tap(13);  // Confirm No -> returns to kMain, reverts pending_fmv_language
+    {
+      const auto fs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(fs.view == dwg2::recomp_menu::View::kMain && fs.focus == dwg2::recomp_menu::kFmvLanguage);
+      CHECK(fs.pending_fmv_language == 0 && m_fmv == 0 && m_fmv_extract_calls == 0);
+    }
+    kb_tap(13);  // Enter while !m_alt_fmv_extracted -> opens extraction popup
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kConfirmFmvExtract);
+    kb_tap(27);  // Esc -> cancels & reverts
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_fmv_language == 0);
+    // Missing JP ISO error reverts FMV language and shows JP ISO missing toast.
+    m_extract_toast_override = dwg2::recomp_menu::l10n::Get(1).toast_fmv_jp_iso_missing;
+    kb_tap(39);  // Open popup
+    kb_tap(37);  // Left -> Yes
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).confirm_quit_yes);
+    kb_tap(13);  // Confirm Yes -> attempts extraction, reports missing JP ISO
+    {
+      const auto fs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(fs.view == dwg2::recomp_menu::View::kMain && m_fmv_extract_calls == 1);
+      CHECK(m_fmv == 0 && fs.pending_fmv_language == 0);
+      CHECK(fs.toast == dwg2::recomp_menu::l10n::Get(1).toast_fmv_jp_iso_missing);
+    }
+    m_extract_toast_override.clear();
+    // Successful extraction enables alt FMVs; subsequent toggles switch live with no popup!
+    kb_tap(39);
+    kb_tap(37);
+    kb_tap(13);
+    CHECK(m_fmv_extract_calls == 2 && m_alt_fmv_extracted && m_fmv == 1);
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_fmv_language == 1);
+    kb_tap(37);  // 1 -> 0 live (back to base_region)
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_fmv == 0 && m_fmv_live_calls == 1);
+    kb_tap(39);  // 0 -> 1 live (already extracted!)
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_fmv == 1 && m_fmv_live_calls == 2);
+    kb_tap(13);  // Enter toggles 1 -> 0 live
+    CHECK(m_fmv == 0 && m_fmv_live_calls == 3);
+
+    // JP-base reverse flow: default voice/FMV is 1 (JP), missing USA ISO shows USA toasts/popup,
+    // and toggling when alt EN FMVs are extracted switches 1<->0 live!
+    m_base_region = 1;
+    m_voice = 1;
+    m_fmv = 1;
+    m_jp_avail = false;
+    m_alt_fmv_extracted = false;
+    kb_tap(38);  // Back up to kVoiceLanguage
+    kb_tap(37);  // Attempt switch while !alt_voice_available -> stays JP, shows USA ISO missing toast
+    {
+      const auto vs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(vs.view == dwg2::recomp_menu::View::kMain);
+      CHECK(vs.pending_voice_language == 1 && m_voice == 1);
+      CHECK(vs.toast == "EN voices missing: USA ISO required");
+    }
+    kb_tap(40);  // Down to kFmvLanguage
+    kb_tap(37);  // Attempt switch 1 -> 0 while !m_alt_fmv_extracted -> opens USA extraction popup
+    {
+      const auto fs = dwg2::recomp_menu::Snapshot(act, now);
+      CHECK(fs.view == dwg2::recomp_menu::View::kConfirmFmvExtract && !fs.confirm_quit_yes);
+      CHECK(fs.base_region == 1 && fs.pending_fmv_language == 0);
+    }
+    m_extract_toast_override = dwg2::recomp_menu::l10n::Get(1).toast_fmv_usa_iso_missing;
+    kb_tap(37);  // Yes
+    kb_tap(13);
+    CHECK(m_fmv == 1 && dwg2::recomp_menu::Snapshot(act, now).toast ==
+                        dwg2::recomp_menu::l10n::Get(1).toast_fmv_usa_iso_missing);
+    m_extract_toast_override.clear();
+    m_alt_fmv_extracted = true;
+    kb_tap(37);  // Live toggle 1 -> 0 when extracted
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_fmv == 0 && m_fmv_live_calls == 4);
+    kb_tap(39);  // Live toggle 0 -> 1 back to JP base
+    CHECK(m_fmv == 1 && m_fmv_live_calls == 5);
+    // Restore EN-base state for remaining Language & mouse tests.
+    m_base_region = 0;
+    m_voice = 0;
+    m_fmv = 0;
+    m_jp_avail = true;
+    m_alt_fmv_extracted = false;
+    dwg2::recomp_menu::SetAudioState(0, 0, true, 0, false);
+
     // Language selector: Confirm on unchanged language stays in kMain; left/right cycle
     // pending_language without restarting; Confirm on changed language opens Restart Required
     // modal (default No); No/Esc cancels and reverts; Yes applies & restarts.
@@ -935,7 +1123,7 @@ int main() {
       dwg2::recomp_menu::HandleMouseWheel(-1.0f);
     }
     CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == dwg2::recomp_menu::MaxMainScroll());
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFov);  // Clamped 2 -> 3
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFpsCounter);  // Clamped 2 -> 5
     while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kCheckUpdates) kb_tap(40);
     dwg2::recomp_menu::HandleMouseWheel(1.0f);  // Scroll up 1 -> clamps kCheckUpdates to kLanguage
     {
@@ -1074,6 +1262,74 @@ int main() {
           });
       dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
 
+      const auto voice_row =
+          find_hit_in(main_hits, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kVoiceLanguage);
+      const auto fmv_row =
+          find_hit_in(main_hits, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kFmvLanguage);
+      const auto lang_row =
+          find_hit_in(main_hits, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kLanguage);
+      CHECK(voice_row.id == dwg2::recomp_menu::kHitMainRow &&
+            fmv_row.id == dwg2::recomp_menu::kHitMainRow &&
+            lang_row.id == dwg2::recomp_menu::kHitMainRow &&
+            voice_row.y1 < fmv_row.y0 && fmv_row.y1 < lang_row.y0);
+      const auto fmv_left = find_hit_in(main_hits, dwg2::recomp_menu::kHitFmvChoice, -1);
+      const auto fmv_center = find_hit_in(main_hits, dwg2::recomp_menu::kHitFmvChoice, 0);
+      const auto fmv_right = find_hit_in(main_hits, dwg2::recomp_menu::kHitFmvChoice, -2);
+      CHECK(fmv_left.id == dwg2::recomp_menu::kHitFmvChoice &&
+            fmv_center.id == dwg2::recomp_menu::kHitFmvChoice &&
+            fmv_right.id == dwg2::recomp_menu::kHitFmvChoice);
+      CHECK(dwg2::recomp_menu::HandleMouseDown(
+          (fmv_right.x0 + fmv_right.x1) / 2, (fmv_center.y0 + fmv_center.y1) / 2, act, now));
+      CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kConfirmFmvExtract);
+      kb_tap(27);  // Esc back to kMain
+      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+      const auto voice_left = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, -1);
+      const auto voice_center = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, 0);
+      const auto voice_right = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, -2);
+      CHECK(voice_left.id == dwg2::recomp_menu::kHitVoiceChoice &&
+            voice_center.id == dwg2::recomp_menu::kHitVoiceChoice &&
+            voice_right.id == dwg2::recomp_menu::kHitVoiceChoice);
+      const float vc_x = (voice_center.x0 + voice_center.x1) / 2;
+      const float vc_y = (voice_center.y0 + voice_center.y1) / 2;
+      CHECK(dwg2::recomp_menu::HandleMouseDown(vc_x, vc_y, act, now));
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+      CHECK(dwg2::recomp_menu::HandleMouseDown((voice_right.x0 + voice_right.x1) / 2, vc_y, act, now));
+      CHECK(dwg2::recomp_menu::Snapshot(act).pending_voice_language == 1);
+      CHECK(dwg2::recomp_menu::HandleMouseDown((voice_left.x0 + voice_left.x1) / 2, vc_y, act, now));
+      CHECK(dwg2::recomp_menu::Snapshot(act).pending_voice_language == 0);
+      CHECK(dwg2::recomp_menu::HandleMouseDown((voice_right.x0 + voice_right.x1) / 2, vc_y, act, now));
+      CHECK(dwg2::recomp_menu::HandleMouseDown(vc_x, vc_y, act, now));
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmVoiceRestart);
+      // Cancel Voice Restart modal via No button, re-open, and confirm Yes.
+      {
+        std::vector<dwg2::recomp_menu::HitRect> v_hits;
+        auto v_modal = dwg2::recomp_menu::Snapshot(act);
+        dwg2::recomp_menu::DrawMenuLayout(v_modal, viewport.virt_w, "",
+            [](dwg2::recomp_menu::Box, uint32_t) {}, [](auto...) {}, [](auto...) {},
+            [&](auto box, int id, int sub) {
+              v_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
+            });
+        CHECK(v_hits.size() == 2 && v_hits[0].id == dwg2::recomp_menu::kHitQuitYes &&
+              v_hits[1].id == dwg2::recomp_menu::kHitQuitNo);
+        dwg2::recomp_menu::UpdateHitRects(v_hits, v_modal.view, v_modal.main_scroll, 0);
+        CHECK(dwg2::recomp_menu::HandleMouseDown(
+            (v_hits[1].x0 + v_hits[1].x1) / 2, (v_hits[1].y0 + v_hits[1].y1) / 2, act, now));
+        CHECK(m_voice_restarts == 1 && dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+        CHECK(dwg2::recomp_menu::Snapshot(act).pending_voice_language == 0);
+        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+        CHECK(dwg2::recomp_menu::HandleMouseDown((voice_right.x0 + voice_right.x1) / 2, vc_y, act, now));
+        CHECK(dwg2::recomp_menu::HandleMouseDown(vc_x, vc_y, act, now));
+        CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmVoiceRestart);
+        dwg2::recomp_menu::UpdateHitRects(v_hits, dwg2::recomp_menu::View::kConfirmVoiceRestart,
+                                          main_snap.main_scroll, 0);
+        CHECK(dwg2::recomp_menu::HandleMouseDown(
+            (v_hits[0].x0 + v_hits[0].x1) / 2, (v_hits[0].y0 + v_hits[0].y1) / 2, act, now));
+        CHECK(m_voice == 1 && m_voice_restarts == 2);
+        CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+        m_voice = 0;
+        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+      }
+
       const auto lang_left = find_hit_in(main_hits, dwg2::recomp_menu::kHitLanguageChoice, -1);
       const auto lang_center = find_hit_in(main_hits, dwg2::recomp_menu::kHitLanguageChoice, 0);
       const auto lang_right = find_hit_in(main_hits, dwg2::recomp_menu::kHitLanguageChoice, -2);
@@ -1135,15 +1391,71 @@ int main() {
         std::pair{1600, 1200}, std::pair{3840, 2160}, std::pair{3440, 1440},
         std::pair{3840, 1080}, std::pair{800, 1000},
     };
+    // WrapModalLines: short Quit/Restart body stays 1 line; long localized bodies wrap whole
+    // words onto 2-3 lines without dropping text.
+    {
+      const auto join_lines = [](const WrappedLines& w) {
+        std::string joined;
+        for (int i = 0; i < w.count; ++i) {
+          if (i > 0) joined.push_back(' ');
+          joined.append(w.lines[i]);
+        }
+        return joined;
+      };
+      const auto short_w = WrapModalLines(l10n::Get(1).unsaved_lost);
+      CHECK(short_w.count == 1 && short_w.lines[0] == l10n::Get(1).unsaved_lost);
+      for (int lang : kLanguageOrder) {
+        const auto& lt = l10n::Get(lang);
+        for (const char* body :
+             {lt.unsaved_lost, lt.lang_restart_body, lt.voice_restart_body,
+              lt.fmv_extract_jp_body, lt.fmv_extract_en_body, lt.fmv_extracting_body}) {
+          const auto w = WrapModalLines(body);
+          CHECK(w.count >= 1 && w.count <= 3);
+          CHECK(join_lines(w) == body);
+          for (int i = 0; i < w.count; ++i) {
+            CHECK(!w.lines[i].empty() && w.lines[i].front() != ' ' && w.lines[i].back() != ' ');
+          }
+        }
+      }
+    }
+
     for (int lang : kLanguageOrder) {
       const auto& t = l10n::Get(lang);
+      for (const char* extra_str : {t.voice_language_label, t.fmv_language_label, t.voice_english,
+                                    t.voice_japanese, t.voice_restart_body, t.fmv_extract_title,
+                                    t.fmv_extracting_title, t.fmv_extract_jp_body,
+                                    t.fmv_extract_en_body, t.fmv_extracting_body,
+                                    t.toast_voice_saved_no_launcher, t.toast_save_voice_err,
+                                    t.toast_save_fmv_err, t.toast_jp_voices_missing,
+                                    t.toast_en_voices_missing, t.toast_fmv_jp_iso_missing,
+                                    t.toast_fmv_usa_iso_missing, t.toast_fmv_extract_ok,
+                                    t.toast_fmv_extract_err}) {
+        std::string_view sv(extra_str);
+        for (size_t i = 0; i < sv.size();) {
+          CHECK(pack.HasGlyph(dwg2::ui_assets::NextUtf8Codepoint(sv, i)));
+        }
+      }
       snap.language = lang;
       snap.pending_language = lang;
-      snap.toast = t.toast_save_err;
+      snap.jp_voices_available = true;
+      snap.alt_voice_available = true;
+      snap.voice_language = 1;
+      snap.pending_voice_language = 1;
+      snap.fmv_language = 1;
+      snap.pending_fmv_language = 1;
+      snap.alt_fmv_extracted = true;
+      snap.fmv_extract_bytes_done = 512;
+      snap.fmv_extract_bytes_total = 1024;
+      snap.fmv_extract_files_done = 3;
+      snap.fmv_extract_files_total = 6;
+      snap.toast = t.toast_jp_voices_missing;
       for (auto [width, height] : sizes) {
         auto vp = ComputeViewport(float(width), float(height));
         for (const auto view : {View::kMain, View::kControlsWizard, View::kConfirmRestart,
-                                View::kConfirmQuit, View::kConfirmLanguageRestart}) {
+                                View::kConfirmQuit, View::kConfirmLanguageRestart,
+                                View::kConfirmVoiceRestart, View::kConfirmFmvExtract,
+                                View::kExtractingFmv}) {
+          snap.base_region = (view == View::kConfirmFmvExtract && (width % 3 == 0)) ? 1 : 0;
           snap.view = view;
           const int max_scroll = (view == View::kMain) ? MaxMainScroll() : 0;
           for (int sc = 0; sc <= max_scroll; ++sc) {
@@ -1151,8 +1463,24 @@ int main() {
             const bool expect_about =
                 (view != View::kMain) ||
                 (LastVisibleMainRow(snap.main_scroll) == kMainRowCount - 1);
+            const bool is_modal =
+                view == View::kConfirmRestart || view == View::kConfirmQuit ||
+                view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart ||
+                view == View::kConfirmFmvExtract || view == View::kExtractingFmv;
+            const char* expected_modal_body =
+                (view == View::kExtractingFmv)
+                    ? t.fmv_extracting_body
+                    : ((view == View::kConfirmFmvExtract)
+                           ? (snap.base_region == 1 ? t.fmv_extract_en_body : t.fmv_extract_jp_body)
+                           : (view == View::kConfirmVoiceRestart
+                                  ? t.voice_restart_body
+                                  : (view == View::kConfirmLanguageRestart ? t.lang_restart_body
+                                                                           : t.unsaved_lost)));
             std::vector<Box> text_slots;
             std::vector<HitRect> hits;
+            std::string modal_body_joined;
+            int scrim_count = 0;
+            bool saw_progress_label = false;
             size_t tri_count = 0;
             bool expected_title_visible = false;
             bool expected_blurb_visible = (view != View::kMain);
@@ -1166,7 +1494,9 @@ int main() {
             DrawMenuLayout(snap, vp.virt_w, "120 FPS / 120 SWAP", [&](Box box, uint32_t) {
               check_box(box);
               if (box.x0 == 0 && box.y0 == 0 && box.x1 == vp.virt_w && box.y1 == vp.virt_h) {
+                ++scrim_count;
                 text_slots.clear(); // The confirmation scrim starts a new visual layer.
+                modal_body_joined.clear();
               }
             }, [&](float x0, float y0, float x1, float y1, float x2, float y2, uint32_t) {
               for (float px : {x0, x1, x2}) require(px >= 0.0f && px <= vp.virt_w);
@@ -1189,6 +1519,14 @@ int main() {
                 advance += pack.GlyphForCodepoint(cp).advance;
               }
               const auto place = PlaceText(box, advance, size, align);
+              if (is_modal && scrim_count >= 2 && box.y0 >= 298.0f && box.y1 <= 402.0f) {
+                require(place.scale >= 0.65f);  // Fallback 5x7 font is monospace (~18px/char).
+                if (!modal_body_joined.empty()) modal_body_joined.push_back(' ');
+                modal_body_joined.append(label);
+              }
+              if (view == View::kExtractingFmv && label == "50% (3/6)") {
+                saw_progress_label = true;
+              }
               const Box fitted{place.x, place.y, place.x + advance * place.scale,
                                place.y + 28.0f * place.scale};
               constexpr float epsilon = 0.001f;
@@ -1204,7 +1542,10 @@ int main() {
                   (view == View::kControlsWizard && label == t.title_wizard) ||
                   (view == View::kConfirmRestart && label == t.restart_title) ||
                   (view == View::kConfirmQuit && label == t.quit_title) ||
-                  (view == View::kConfirmLanguageRestart && label == t.lang_restart_title);
+                  ((view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart) &&
+                   label == t.lang_restart_title) ||
+                  (view == View::kConfirmFmvExtract && label == t.fmv_extract_title) ||
+                  (view == View::kExtractingFmv && label == t.fmv_extracting_title);
               if (view == View::kMain && label == t.made_by) expected_blurb_visible = true;
               if (view == View::kMain &&
                   label == l10n::FormatVersion(snap.language, snap.version_text)) {
@@ -1222,6 +1563,13 @@ int main() {
             CHECK(expected_title_visible);
             CHECK(expected_blurb_visible == expect_about);
             CHECK(expected_version_visible == expect_about);
+            if (is_modal) {
+              CHECK(modal_body_joined == expected_modal_body);
+            }
+            if (view == View::kExtractingFmv) {
+              CHECK(saw_progress_label);
+              CHECK(hits.empty());
+            }
             if (view == View::kMain) {
               const size_t expected_tris =
                   ((snap.main_scroll > 0) ? 2u : 0u) +
@@ -1243,13 +1591,287 @@ int main() {
               }
             }
             if (view == View::kConfirmRestart || view == View::kConfirmQuit ||
-                view == View::kConfirmLanguageRestart) {
+                view == View::kConfirmLanguageRestart || view == View::kConfirmVoiceRestart ||
+                view == View::kConfirmFmvExtract) {
               CHECK(hits.size() == 2 && hits[0].id == kHitQuitYes && hits[1].id == kHitQuitNo);
             }
           }
         }
       }
     }
+  }
+
+  // dwg2::voice: redirect path matching, LINKDATA.ANS validation, base-region detection, and FMV live toggle.
+  {
+    CHECK(dwg2::voice::IsVoiceArchiveRelPath("data\\LINKDATA.ANS"));
+    CHECK(dwg2::voice::IsVoiceArchiveRelPath("/data/linkdata.ans"));
+    CHECK(!dwg2::voice::IsVoiceArchiveRelPath("Res\\Movie\\EOF01.wmv"));
+    CHECK(dwg2::voice::IsMovieRelPath("Res\\Movie\\EOF01.wmv"));
+    CHECK(dwg2::voice::IsMovieRelPath("res/movie/GSC01.WMV"));
+    CHECK(!dwg2::voice::IsMovieRelPath("data\\LINKDATA.ANS"));
+    CHECK(dwg2::voice::IsJpAudioRedirectRelPath("data\\LINKDATA.ANS"));
+    CHECK(dwg2::voice::IsJpAudioRedirectRelPath("Res\\Movie\\EOF01.wmv"));
+    CHECK(!dwg2::voice::IsJpAudioRedirectRelPath(""));
+    CHECK(!dwg2::voice::IsJpAudioRedirectRelPath("data\\LINKDATA.BNS"));
+    CHECK(!dwg2::voice::IsJpAudioRedirectRelPath("..\\jp-audio\\data\\LINKDATA.ANS"));
+    CHECK(!dwg2::voice::IsJpAudioRedirectRelPath("Res\\Movie\\note.txt"));
+    CHECK(!dwg2::voice::IsJpAudioRedirectRelPath("Res\\Movie\\.wmv"));
+
+    const auto root = std::filesystem::temp_directory_path() / L"dwg2_voice_control_test";
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    const auto ans_path = root / "jp-audio" / "data" / "LINKDATA.ANS";
+    const auto base_ans = root / "game-data" / "data" / "LINKDATA.ANS";
+    std::filesystem::create_directories(ans_path.parent_path(), ec);
+    std::filesystem::create_directories(base_ans.parent_path(), ec);
+
+    // Absent LINKDATA.ANS -> Configure(kJapanese) falls back to English; FMVs disabled until extracted.
+    CHECK(!dwg2::voice::ValidateJpLinkdataAns(ans_path));
+    dwg2::voice::Configure(dwg2::voice::kJapanese, root, dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::BaseRegion() == dwg2::voice::kEnglish);
+    CHECK(!dwg2::voice::JpAvailable() && !dwg2::voice::AltVoiceAvailable());
+    CHECK(dwg2::voice::ActiveLanguage() == dwg2::voice::kEnglish);
+    CHECK(!dwg2::voice::AltFmvExtracted() && dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kEnglish);
+    CHECK(!dwg2::voice::ShouldRedirectToJp() && !dwg2::voice::ShouldRedirectVoice());
+    CHECK(!dwg2::voice::ShouldRedirectFmv());
+
+    // Valid synthetic LINKDATA.ANS header (0x1EDE/776/2048/0) + 776 valid entries.
+    std::vector<uint8_t> ans(8192 + 16, 0);
+    auto put_be32 = [&](size_t off, uint32_t v) {
+      ans[off + 0] = uint8_t(v >> 24);
+      ans[off + 1] = uint8_t(v >> 16);
+      ans[off + 2] = uint8_t(v >> 8);
+      ans[off + 3] = uint8_t(v);
+    };
+    put_be32(0, 0x1EDEu);
+    put_be32(4, 776u);
+    put_be32(8, 2048u);
+    put_be32(12, 0u);
+    for (uint32_t i = 0; i < 776u; ++i) {
+      put_be32(16u + size_t(i) * 8u, 4u);
+      put_be32(16u + size_t(i) * 8u + 4u, 16u);
+    }
+    {
+      std::ofstream out(ans_path, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(ans.data()), std::streamsize(ans.size()));
+    }
+    CHECK(dwg2::voice::ValidateJpLinkdataAns(ans_path));
+    dwg2::voice::Configure(dwg2::voice::kJapanese, root, dwg2::voice::kFmvAuto);
+    CHECK(dwg2::voice::JpAvailable() && dwg2::voice::ActiveLanguage() == dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ShouldRedirectToJp() && dwg2::voice::ShouldRedirectVoice());
+    CHECK(dwg2::voice::JpAudioRoot() == (root / "jp-audio"));
+    CHECK(!dwg2::voice::AltFmvExtracted() && !dwg2::voice::ShouldRedirectFmv());
+    // SetActiveFmvLanguage must stay clamped when !AltFmvExtracted().
+    dwg2::voice::SetActiveFmvLanguage(dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kEnglish && !dwg2::voice::ShouldRedirectFmv());
+
+    // Add a non-empty .wmv in jp-audio/Res/Movie -> AltFmvExtracted() true, live toggle works!
+    std::filesystem::create_directories(root / "jp-audio" / "Res" / "Movie", ec);
+    {
+      std::ofstream wmv(root / "jp-audio" / "Res" / "Movie" / "EOF01.wmv", std::ios::binary | std::ios::trunc);
+      wmv << "WMV";
+    }
+    CHECK(dwg2::voice::HasExtractedMovies(root, dwg2::voice::kJapanese));
+    dwg2::voice::Configure(dwg2::voice::kEnglish, root, dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::AltFmvExtracted() && dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ShouldRedirectFmv() && !dwg2::voice::ShouldRedirectVoice());
+    dwg2::voice::SetActiveFmvLanguage(dwg2::voice::kEnglish);
+    CHECK(dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kEnglish && !dwg2::voice::ShouldRedirectFmv());
+    dwg2::voice::SetActiveFmvLanguage(dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kJapanese && dwg2::voice::ShouldRedirectFmv());
+
+    // JP-base detection via slot 56 tag (0x0a03131d).
+    {
+      auto jp_base = ans;
+      jp_base[8192 + 4] = 0x0au;
+      jp_base[8192 + 5] = 0x03u;
+      jp_base[8192 + 6] = 0x13u;
+      jp_base[8192 + 7] = 0x1du;
+      std::ofstream out(base_ans, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(jp_base.data()), std::streamsize(jp_base.size()));
+    }
+    CHECK(dwg2::voice::DetectBaseRegion(root) == dwg2::voice::kJapanese);
+    dwg2::voice::Configure(dwg2::voice::kFmvAuto, root, dwg2::voice::kFmvAuto);
+    CHECK(dwg2::voice::BaseRegion() == dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ActiveLanguage() == dwg2::voice::kJapanese);
+    CHECK(dwg2::voice::ActiveFmvLanguage() == dwg2::voice::kJapanese);
+    CHECK(!dwg2::voice::AltVoiceAvailable() && !dwg2::voice::AltFmvExtracted());
+
+    // Corrupt magic & truncated file rejection.
+    ans[3] = 0;
+    {
+      std::ofstream out(ans_path, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(ans.data()), std::streamsize(ans.size()));
+    }
+    CHECK(!dwg2::voice::ValidateJpLinkdataAns(ans_path));
+    {
+      std::ofstream out(ans_path, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(ans.data()), 4096);
+    }
+    CHECK(!dwg2::voice::ValidateJpLinkdataAns(ans_path));
+
+    // FindRegionIso checks app_root/game/ first, skips unrelated dirs (bin/, cache/),
+    // and ExtractMoviesFromIso emits monotonic progress and cleans up .tmp on cancel.
+    {
+      auto make_synthetic_jp_iso = [&](const std::filesystem::path& iso_path) {
+        std::filesystem::create_directories(iso_path.parent_path(), ec);
+        constexpr uint32_t kSec = 2048u;
+        constexpr uint32_t kASize = 1572864u;  // 1.5 MiB (multi-chunk)
+        constexpr uint32_t kBSize = 524288u;   // 512 KiB
+        std::vector<uint8_t> img(1066u * kSec, 0);
+        auto put_le32 = [&](size_t off, uint32_t v) {
+          img[off + 0] = uint8_t(v);
+          img[off + 1] = uint8_t(v >> 8);
+          img[off + 2] = uint8_t(v >> 16);
+          img[off + 3] = uint8_t(v >> 24);
+        };
+        auto put_le16 = [&](size_t off, uint16_t v) {
+          img[off + 0] = uint8_t(v);
+          img[off + 1] = uint8_t(v >> 8);
+        };
+        auto put_node = [&](size_t off, uint16_t left, uint16_t right, uint32_t sec,
+                            uint32_t sz, uint8_t attr, const char* name) {
+          put_le16(off + 0, left);
+          put_le16(off + 2, right);
+          put_le32(off + 4, sec);
+          put_le32(off + 8, sz);
+          img[off + 12] = attr;
+          const size_t nlen = std::strlen(name);
+          img[off + 13] = uint8_t(nlen);
+          std::memcpy(&img[off + 14], name, nlen);
+        };
+        std::memcpy(&img[0x10000], "MICROSOFT*XBOX*MEDIA", 20);
+        put_le32(0x10014, 33u);
+        put_le32(0x10018, 48u);
+        put_node(33u * kSec, 0, 6, 34u, 32u, 0x10u, "data");
+        put_node(33u * kSec + 24, 0, 0, 35u, 32u, 0x10u, "Res");
+        put_node(34u * kSec, 0, 0, 36u, 8208u, 0x00u, "LINKDATA.ANS");
+        put_node(35u * kSec, 0, 0, 41u, 64u, 0x10u, "Movie");
+        put_node(41u * kSec, 0, 6, 42u, kASize, 0x00u, "A.wmv");
+        put_node(41u * kSec + 24, 0, 0, 810u, kBSize, 0x00u, "B.wmv");
+
+        auto jp_ans = ans;
+        jp_ans[0] = 0x00u;
+        jp_ans[1] = 0x00u;
+        jp_ans[2] = 0x1Eu;
+        jp_ans[3] = 0xDEu;
+        jp_ans[8192 + 4] = 0x0Au;
+        jp_ans[8192 + 5] = 0x03u;
+        jp_ans[8192 + 6] = 0x13u;
+        jp_ans[8192 + 7] = 0x1Du;
+        std::memcpy(&img[36u * kSec], jp_ans.data(), jp_ans.size());
+        std::memset(&img[42u * kSec], 0xA5, kASize);
+        std::memset(&img[810u * kSec], 0x5B, kBSize);
+
+        std::ofstream iso_out(iso_path, std::ios::binary | std::ios::trunc);
+        iso_out.write(reinterpret_cast<const char*>(img.data()), std::streamsize(img.size()));
+        CHECK(bool(iso_out));
+        return 0;
+      };
+
+      const auto iso_root = root / "iso_lookup";
+      const auto iso_bin = iso_root / "bin" / "ignored.iso";
+      const auto iso_top = iso_root / "top.iso";
+      const auto iso_jp = iso_root / "jp-audio" / "jp.iso";
+      const auto iso_game = iso_root / "game" / "game.iso";
+      CHECK(make_synthetic_jp_iso(iso_bin) == 0);
+      CHECK(dwg2::voice::FindRegionIso(iso_root, dwg2::voice::kJapanese).empty());
+      CHECK(make_synthetic_jp_iso(iso_top) == 0);
+      CHECK(dwg2::voice::FindRegionIso(iso_root, dwg2::voice::kJapanese) == iso_top);
+      CHECK(make_synthetic_jp_iso(iso_jp) == 0);
+      CHECK(dwg2::voice::FindRegionIso(iso_root, dwg2::voice::kJapanese) == iso_jp);
+      CHECK(make_synthetic_jp_iso(iso_game) == 0);
+      CHECK(dwg2::voice::FindRegionIso(iso_root, dwg2::voice::kJapanese) == iso_game);
+
+      const auto movie_dest = root / "extract_ok" / "Res" / "Movie";
+      struct ProgStep { uint64_t done, total; int fd, ft; };
+      std::vector<ProgStep> steps;
+      const int extracted = dwg2::voice::ExtractMoviesFromIso(
+          iso_game, movie_dest,
+          [&](uint64_t done, uint64_t total, int fd, int ft) {
+            steps.push_back({done, total, fd, ft});
+          });
+      CHECK(extracted == 2);
+      CHECK(steps.size() >= 4);
+      CHECK(steps.front().done == 0 && steps.front().fd == 0 && steps.front().ft == 2);
+      CHECK(steps.back().done == steps.back().total &&
+            steps.back().total == 1572864ULL + 524288ULL &&
+            steps.back().fd == 2 && steps.back().ft == 2);
+      for (size_t i = 1; i < steps.size(); ++i) {
+        CHECK(steps[i].done >= steps[i - 1].done);
+        CHECK(steps[i].fd >= steps[i - 1].fd);
+        CHECK(steps[i].total == steps[0].total && steps[i].ft == 2);
+      }
+      CHECK(std::filesystem::file_size(movie_dest / "A.wmv") == 1572864ULL);
+      CHECK(std::filesystem::file_size(movie_dest / "B.wmv") == 524288ULL);
+
+      // Cancellation during chunk copy deletes .tmp and returns 0.
+      const auto cancel_dest = root / "extract_cancel" / "Res" / "Movie";
+      std::atomic<bool> cancel_flag{false};
+      const int cancelled = dwg2::voice::ExtractMoviesFromIso(
+          iso_game, cancel_dest,
+          [&](uint64_t done, uint64_t, int, int) {
+            if (done > 0) cancel_flag.store(true);
+          },
+          &cancel_flag);
+      CHECK(cancelled == 0);
+      CHECK(!std::filesystem::exists(cancel_dest / "A.wmv.tmp"));
+      CHECK(!std::filesystem::exists(cancel_dest / "A.wmv"));
+      CHECK(!std::filesystem::exists(cancel_dest / "B.wmv"));
+    }
+
+    // View::kExtractingFmv blocks all input, updates progress 0% -> 50% -> 100%, and restores cleanly.
+    {
+      using namespace dwg2::recomp_menu;
+      SetAudioState(0, 0, true, 0, false);
+      SetOpen(true);
+      BeginFmvExtraction();
+      auto snap = Snapshot();
+      CHECK(snap.open && snap.view == View::kExtractingFmv);
+      CHECK(snap.fmv_extract_bytes_done == 0 && snap.fmv_extract_files_total == 0);
+
+      UpdateFmvExtractionProgress(500, 1000, 3, 6);
+      snap = Snapshot();
+      CHECK(snap.fmv_extract_bytes_done == 500 && snap.fmv_extract_bytes_total == 1000 &&
+            snap.fmv_extract_files_done == 3 && snap.fmv_extract_files_total == 6);
+
+      // Keyboard (Esc, Enter, Backspace, F1 close), Gamepad (B, A, Back, Start, LT close),
+      // Toggle(), MouseDown, MouseMove, and MouseWheel must all be ignored.
+      Actions dummy_act;
+      for (int key : {27, 13, 32, 8, 112}) {
+        dwg2::input::Raw kb{};
+        kb.keys[key] = true;
+        HandleKeyboard(kb, 100, dummy_act);
+      }
+      for (int btn : {0, 1, 4, 6}) {
+        dwg2::input::Raw gp{};
+        gp.buttons[btn] = true;
+        HandleGamepad(gp, 2, 110, dummy_act);
+      }
+      {
+        dwg2::input::Raw gp_lt{};
+        gp_lt.axes[4] = 1.0f;
+        HandleGamepad(gp_lt, 2, 120, dummy_act);
+      }
+      Toggle();
+      HandleMouseWheel(-1.0f);
+      HandleMouseMove(200.0f, 200.0f, dummy_act);
+      CHECK(!HandleMouseDown(200.0f, 200.0f, dummy_act, 130));
+      snap = Snapshot();
+      CHECK(snap.open && snap.view == View::kExtractingFmv);
+
+      UpdateFmvExtractionProgress(1000, 1000, 6, 6);
+      snap = Snapshot();
+      CHECK(snap.fmv_extract_bytes_done == 1000 && snap.fmv_extract_files_done == 6);
+
+      FinishFmvExtraction(true, 1, l10n::Get(1).toast_fmv_extract_ok, 200);
+      snap = Snapshot({}, 250);
+      CHECK(snap.open && snap.view == View::kMain && snap.focus == kFmvLanguage);
+      CHECK(snap.alt_fmv_extracted && snap.fmv_language == 1 && snap.pending_fmv_language == 1);
+      CHECK(snap.toast == l10n::Get(1).toast_fmv_extract_ok);
+      SetOpen(false);
+    }
+    std::filesystem::remove_all(root, ec);
   }
   return 0;
 }

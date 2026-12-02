@@ -174,11 +174,24 @@ extern "C" void sub_8216AB80(PPCContext&,uint8_t*);
 #include "save_write_guard.inc"
 extern "C" void __imp__sub_82115E08(PPCContext&,uint8_t*);
 extern "C" void __imp__sub_82114688(PPCContext&,uint8_t*);
+extern "C" void __imp__sub_821505D8(PPCContext&,uint8_t*);
 static std::atomic<bool> dwg2_startup_load_attempted{false};
 static std::atomic<bool> dwg2_startup_storage_window{true};
 static bool Dwg2StartupStorageWindow(){return dwg2_startup_storage_window.load()&&!dwg2_startup_load_attempted.load();}
+extern "C" void sub_821505D8(PPCContext& ctx,uint8_t* base) {
+  const uint32_t object=ctx.r3.u32;
+  if(object&&dwg2::saving::CanStartResultsSave(REX_LOAD_U32(object),REX_LOAD_U32(object+8),
+                                              REX_LOAD_U32(object+64))) {
+    // Use the Results dialog's original Yes destination. Retry prompts stay native.
+    REX_STORE_U32(object+588,0);
+    REX_STORE_U32(object+8,4);
+    REXLOG_INFO("DWG2 automatic save: accepted post-mission Results save prompt");
+  }
+  __imp__sub_821505D8(ctx,base);
+}
 extern "C" void sub_82115E08(PPCContext& ctx,uint8_t* base) {
   const uint32_t object=ctx.r3.u32,caller=uint32_t(ctx.lr);
+  static thread_local uint32_t mission_save_object=0;
   auto begin_load=[&] {
     if(caller!=0x82176B00||dwg2_startup_load_attempted.load())return;
     dwg2::startup::LoadSnapshot s;
@@ -204,7 +217,7 @@ extern "C" void sub_82115E08(PPCContext& ctx,uint8_t* base) {
   };
   auto begin_save=[&] {
     dwg2::saving::Snapshot s;s.caller=caller;
-    if(caller!=0x8216D360&&caller!=0x8227E76C)return;
+    if(!dwg2::saving::IsAutomaticSaveCaller(caller))return;
     s.mode=REX_LOAD_U32(object+1752);s.state=REX_LOAD_U32(object+1748);s.ready=REX_LOAD_U32(object+1808);
     if(s.mode!=0||s.state!=5||s.ready!=2)return;
     s.buffer=REX_LOAD_U32(object+1760);
@@ -218,9 +231,28 @@ extern "C" void sub_82115E08(PPCContext& ctx,uint8_t* base) {
     REX_STORE_U32(object+1756,0);REX_STORE_U32(object+1748,7);
     PPCContext action=ctx;action.r3.u32=object;action.r4.u32=10;
     __imp__sub_82114688(action,base);
+    if(dwg2::saving::IsMissionSaveCaller(caller))mission_save_object=object;
     REXLOG_INFO("DWG2 automatic save: selected slot01 through original save operation, caller={:08X}",caller);
   };
-  begin_load();begin_save();__imp__sub_82115E08(ctx,base);begin_load();begin_save();
+  begin_load();begin_save();
+  const bool mission_caller=dwg2::saving::IsMissionSaveCaller(caller);
+  const bool saving_mission_slot=mission_caller&&object&&mission_save_object==object&&
+      REX_LOAD_U32(object+1752)==0&&REX_LOAD_U32(object+1748)==7&&REX_LOAD_U32(object+1756)==0;
+  if(!saving_mission_slot&&(mission_caller||mission_save_object==object))mission_save_object=0;
+  __imp__sub_82115E08(ctx,base);
+  if(saving_mission_slot) {
+    const uint32_t state=REX_LOAD_U32(object+1748);
+    if(state!=7) {
+      mission_save_object=0;
+      if(dwg2::saving::CanShortenMissionSaveMessage(state,REX_LOAD_U32(object+1744),
+                                                   static_cast<int32_t>(REX_LOAD_U32(object+1772)))) {
+        // The native update still dismisses its widget and closes the save screen.
+        REX_STORE_U32(object+1824,0);
+        REXLOG_INFO("DWG2 automatic save: post-mission slot01 write confirmed; continuing");
+      }
+    }
+  }
+  begin_load();begin_save();
   if(caller==0x82176B00&&ctx.r3.u32==0)dwg2_startup_storage_window.store(false);
 }
 REXCVAR_DEFINE_BOOL(dwg2_skip_startup_logos, true, "DWG2", "Skip startup branding using original pre-title storage transition");
@@ -303,8 +335,8 @@ class Dwg2App : public rex::ReXApp {
     if(dispatcher->GetFunction(0x82225750)!=&sub_82225750||dispatcher->GetFunction(0x8222ADB8)!=&sub_8222ADB8||dispatcher->GetFunction(0x82223710)!=&sub_82223710)
       throw std::runtime_error("DWG2 FOV visibility diagnostics do not match this build");
     if(dispatcher->GetFunction(0x8216AB80)!=&sub_8216AB80)throw std::runtime_error("DWG2 Controls nine-way navigation repair is not active");
-    if(dispatcher->GetFunction(0x82115E08)!=&sub_82115E08)
-      throw std::runtime_error("DWG2 startup load hook does not match this game build");
+    if(dispatcher->GetFunction(0x82115E08)!=&sub_82115E08||dispatcher->GetFunction(0x821505D8)!=&sub_821505D8)
+      throw std::runtime_error("DWG2 save and load hooks do not match this game build");
     if (dispatcher->GetFunction(0x821669F8) != &sub_821669F8 ||
         !dispatcher->SetFunction(0x821669F8, &Dwg2BootInit) ||
         dispatcher->GetFunction(0x82166B38) != &sub_82166B38 ||

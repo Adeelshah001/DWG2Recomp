@@ -1,0 +1,65 @@
+--- a/src/system/runtime.cpp
++++ b/src/system/runtime.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
++#include <rex/filesystem/devices/disc_image_device.h>
+ #include <rex/filesystem/devices/host_path_device.h>
+ #include <rex/filesystem/devices/null_device.h>
+ #include <rex/filesystem/vfs.h>
+@@ -27,6 +28,7 @@
+ #include <rex/system/xmemory.h>
+ #include <rex/system/xthread.h>
+ #include <rex/thread.h>
++#include "voice_control.h"
+ 
+ REXCVAR_DEFINE_STRING(game_data_root, "", "Runtime", "Override game data path");
+ REXCVAR_DEFINE_STRING(user_data_root, "", "Runtime", "Override user data path");
+@@ -321,6 +323,46 @@
+   file_system_->RegisterSymbolicLink("game:", mount_path);
+   file_system_->RegisterSymbolicLink("d:", mount_path);
+   REXSYS_DEBUG("  Registered symbolic links: game:, d:");
++
++  const auto* active_voice_label =
++      (dwg2::voice::ActiveLanguage() == dwg2::voice::kJapanese) ? "Japanese" : "English";
++  if (dwg2::voice::ShouldRedirectVoice()) {
++    const auto iso_path = dwg2::voice::AltVoiceIsoPath();
++    std::unique_ptr<rex::filesystem::Device> voice_device;
++    if (!iso_path.empty()) {
++      voice_device = std::make_unique<rex::filesystem::DiscImageDevice>(
++          "\\Device\\Harddisk0\\PartitionAltVoice", iso_path);
++    } else {
++      voice_device = std::make_unique<rex::filesystem::HostPathDevice>(
++          "\\Device\\Harddisk0\\PartitionAltVoice", dwg2::voice::JpAudioRoot(), true);
++    }
++    const auto source_desc =
++        !iso_path.empty() ? iso_path.string() : dwg2::voice::JpAudioRoot().string();
++    if (voice_device->Initialize() && file_system_->RegisterDevice(std::move(voice_device))) {
++      REXLOG_INFO("DWG2 voice language: {} (redirecting data/LINKDATA.ANS from {})",
++                  active_voice_label, source_desc);
++    } else {
++      REXLOG_WARN("DWG2 voice language: failed to mount {}; falling back to base region",
++                  source_desc);
++    }
++  } else if (dwg2::voice::RequestedLanguage() != dwg2::voice::BaseRegion() &&
++             !dwg2::voice::AltVoiceAvailable()) {
++    REXLOG_INFO("DWG2 voice language: {} (alternate voice requested but unavailable)",
++                active_voice_label);
++  } else {
++    REXLOG_INFO("DWG2 voice language: {}", active_voice_label);
++  }
++
++  if (dwg2::voice::AltFmvExtracted()) {
++    const auto movies_root = dwg2::voice::AltMoviesRoot();
++    auto movies_device = std::make_unique<rex::filesystem::HostPathDevice>(
++        "\\Device\\Harddisk0\\PartitionAltMovies", movies_root, true);
++    if (movies_device->Initialize() && file_system_->RegisterDevice(std::move(movies_device))) {
++      REXLOG_INFO("DWG2 alt FMV pack: mounted {}", movies_root.string());
++    } else {
++      REXLOG_WARN("DWG2 alt FMV pack: failed to mount {}", movies_root.string());
++    }
++  }
+ 
+   // Mount update_data_root as update:\ if provided
+   if (!update_data_root_.empty()) {
