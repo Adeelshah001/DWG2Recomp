@@ -33,6 +33,7 @@ ALLOWLIST = frozenset({
 # Allowlisted binary assets
 ALLOWED_BINARY = frozenset({
     'assets/logo.png',
+    'logo-ja.png',
     'assets/features/fov.gif',
     'assets/features/graphics-options.png',
     'assets/features/quit-game.png',
