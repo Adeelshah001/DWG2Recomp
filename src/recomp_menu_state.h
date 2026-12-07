@@ -43,6 +43,8 @@ enum MainItem : int {
   kFpsCounter,
   kVsync,
   kTurbo,
+  kReciprocalFriendship,
+  kAutosave,
   kButtonPrompts,
   kConfigureControls,
   kVoiceLanguage,
@@ -79,7 +81,7 @@ enum HitId : int {
   kHitClose
 };
 
-inline constexpr int kMainRowCount = 14;
+inline constexpr int kMainRowCount = 16;
 inline constexpr float kMainViewTop = 116.0f;
 inline constexpr float kMainViewBottom = 598.0f;
 
@@ -90,14 +92,16 @@ constexpr float MainRowHeight(int row) {
     case 5:
     case 6:
     case 7: return 38.0f;
-    case 2:
     case 8:
-    case 9:
+    case 9: return 66.0f;
+    case 2:
     case 10:
     case 11:
-    case 12: return 39.0f;
+    case 12:
+    case 13:
+    case 14: return 39.0f;
     case 3:
-    case 13: return 52.0f;
+    case 15: return 52.0f;
     case 4: return 67.0f;
     default: return 0.0f;
   }
@@ -107,17 +111,19 @@ constexpr float MainRowGap(int row) {
   switch (row) {
     case 0:
     case 3:
-    case 7:
     case 9:
-    case 12: return 12.0f;
+    case 11:
+    case 14: return 12.0f;
     case 1:
     case 2:
     case 4:
     case 5:
     case 6:
+    case 7:
     case 8:
     case 10:
-    case 11: return 7.0f;
+    case 12:
+    case 13: return 7.0f;
     default: return 0.0f;
   }
 }
@@ -182,6 +188,8 @@ struct Actions {
   std::function<std::string(bool)> set_fps_counter;
   std::function<std::string(bool)> set_vsync;
   std::function<std::string(bool)> set_turbo;
+  std::function<std::string(bool)> set_reciprocal_friendship;
+  std::function<std::string(bool)> set_autosave;
   std::function<std::string(int)> set_prompts;
   std::function<std::string(bool)> set_prompts_unused;
   std::function<std::string(int)> apply_voice_language;
@@ -200,6 +208,8 @@ struct Actions {
   std::function<bool()> fps_counter;
   std::function<bool()> vsync;
   std::function<bool()> turbo;
+  std::function<bool()> reciprocal_friendship;
+  std::function<bool()> autosave;
   std::function<int()> prompt_choice;
   std::function<int()> prompt_style;
   std::function<int()> base_region;
@@ -239,6 +249,8 @@ struct MenuSnapshot {
   bool fps_counter = false;
   bool vsync = false;
   bool turbo = false;
+  bool reciprocal_friendship = false;
+  bool autosave = true;
   int prompt_choice = 0;
   int prompt_style = 1;
   int base_region = 0;
@@ -566,6 +578,8 @@ enum class PendingOp {
   kSetFpsCounter,
   kSetVsync,
   kSetTurbo,
+  kSetReciprocalFriendship,
+  kSetAutosave,
   kSetPrompts,
   kApplyVoiceAndRestart,
   kApplyFmvLive,
@@ -613,6 +627,12 @@ inline void ExecuteCommand(const Command& cmd, const Actions& act, uint64_t now_
       break;
     case PendingOp::kSetTurbo:
       if (act.set_turbo) toast = act.set_turbo(cmd.bval);
+      break;
+    case PendingOp::kSetReciprocalFriendship:
+      if (act.set_reciprocal_friendship) toast = act.set_reciprocal_friendship(cmd.bval);
+      break;
+    case PendingOp::kSetAutosave:
+      if (act.set_autosave) toast = act.set_autosave(cmd.bval);
       break;
     case PendingOp::kSetPrompts:
       if (act.set_prompts) toast = act.set_prompts(cmd.ival);
@@ -743,6 +763,13 @@ inline Command BuildMainActivateLocked(State& s, int item, const Actions& act,
       return {PendingOp::kSetVsync, !(act.vsync && act.vsync()), 0};
     case kTurbo:
       return {PendingOp::kSetTurbo, !(act.turbo && act.turbo()), 0};
+    case kReciprocalFriendship:
+      return {PendingOp::kSetReciprocalFriendship,
+              !(act.reciprocal_friendship && act.reciprocal_friendship()), 0};
+    case kAutosave: {
+      const bool cur = act.autosave ? act.autosave() : true;
+      return {PendingOp::kSetAutosave, !cur, 0};
+    }
     case kButtonPrompts: {
       int cur = act.prompt_choice ? act.prompt_choice() : 0;
       return {PendingOp::kSetPrompts, false,
@@ -841,6 +868,16 @@ inline Command BuildMainHorizLocked(State& s, int item, int dir, const Actions& 
       const bool next = dir > 0;
       const bool cur = act.turbo && act.turbo();
       return next != cur ? Command{PendingOp::kSetTurbo, next, 0} : Command{};
+    }
+    case kReciprocalFriendship: {
+      const bool next = dir > 0;
+      const bool cur = act.reciprocal_friendship && act.reciprocal_friendship();
+      return next != cur ? Command{PendingOp::kSetReciprocalFriendship, next, 0} : Command{};
+    }
+    case kAutosave: {
+      const bool next = dir > 0;
+      const bool cur = act.autosave ? act.autosave() : true;
+      return next != cur ? Command{PendingOp::kSetAutosave, next, 0} : Command{};
     }
     case kButtonPrompts: {
       int cur = act.prompt_choice ? act.prompt_choice() : 0;
@@ -1181,6 +1218,8 @@ inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
   snap.fps_counter = act.fps_counter ? act.fps_counter() : false;
   snap.vsync = act.vsync ? act.vsync() : false;
   snap.turbo = act.turbo ? act.turbo() : false;
+  snap.reciprocal_friendship = act.reciprocal_friendship ? act.reciprocal_friendship() : false;
+  snap.autosave = act.autosave ? act.autosave() : true;
   snap.prompt_choice = act.prompt_choice ? act.prompt_choice() : 0;
   snap.prompt_style = act.prompt_style ? act.prompt_style() : 1;
   snap.version_text = act.version_text ? act.version_text() : std::string{};

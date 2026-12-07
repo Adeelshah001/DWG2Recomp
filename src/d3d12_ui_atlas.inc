@@ -1,5 +1,6 @@
 // Included inside rex::graphics::d3d12. Guest memory is never patched.
 }  // namespace rex::graphics::d3d12
+#include <chrono>
 #include <filesystem>
 #include <rex/ui/image_decode.h>
 #include "prompt_packs.h"
@@ -37,6 +38,28 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
   texture.dwg2_atlas_kind=0;texture.dwg2_prompt_style=1;texture.dwg2_original.clear();
   const auto key=texture.key();
   const uint32_t width=key.GetWidth(),height=key.GetHeight();
+  using Clock=std::chrono::steady_clock;
+  auto record_hot=[&](Clock::time_point total_start,uint64_t lock_us,bool hit) {
+    struct HotWindow {
+      Clock::time_point start=Clock::now();
+      unsigned calls=0,hits=0;
+      uint64_t lock_us=0,total_us=0;
+    };
+    static thread_local HotWindow win;
+    const auto now=Clock::now();
+    ++win.calls;
+    if(hit)++win.hits;
+    win.lock_us+=lock_us;
+    win.total_us+=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-total_start).count());
+    if(now-win.start>=std::chrono::seconds(5)) {
+      if(win.calls>=30) {
+        REXGPU_WARN("DWG2 atlas recognition hot: calls={} hits={} last={}x{} fmt={} tiled={} lock_ms={:.2f} total_ms={:.2f}",
+                    win.calls,win.hits,width,height,uint32_t(key.format),key.tiled?1:0,
+                    double(win.lock_us)/1000.0,double(win.total_us)/1000.0);
+      }
+      win={now,0,0,0,0};
+    }
+  };
   // The options controller image is BC3, not one of the raw HUD atlases.
   // Hash canonical GPU blocks, handling linear and tiled guest images and all
   // Xenos byte orders. Retain the original blocks for exact Xbox restoration.
@@ -44,27 +67,41 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
      key.format==xenos::TextureFormat::k_DXT4_5&&
      key.dimension==xenos::DataDimension::k2DOrStacked&&key.GetDepthOrArraySize()==1&&!key.mip_max_level) {
     const auto& layout=texture.guest_layout().base;const uint32_t address=key.base_page<<12;
-    if(!address||uint64_t(address)+texture.GetGuestBaseSize()>0x20000000ULL)return;
-    static thread_local std::vector<uint8_t> blocks;
+    const uint32_t guest_size=texture.GetGuestBaseSize();
+    if(!address||!guest_size||uint64_t(address)+guest_size>0x20000000ULL)return;
+    if(shared_memory().IsPageGpuWritten(address))return;
+    const auto total_start=Clock::now();
+    static thread_local std::vector<uint8_t> raw,blocks;
+    raw.resize(guest_size);
     blocks.resize(131072);
+    uint64_t lock_us=0;
     {
+      const auto lock_start=Clock::now();
       rex::thread::global_critical_region region;auto lock=region.Acquire();
       const uint8_t* data=command_processor_.Dwg2Memory().TranslatePhysical(address);
-      for(uint32_t y=0;y<64;++y)for(uint32_t x=0;x<128;++x) {
-        uint32_t at=key.tiled?uint32_t(texture_util::GetTiledOffset2D(x,y,layout.row_pitch_bytes/16,4)):y*layout.row_pitch_bytes+x*16;
-        if(uint64_t(at)+16>texture.GetGuestBaseSize())return;
-        for(uint32_t word=0;word<4;++word) {
-          uint32_t value;std::memcpy(&value,data+at+word*4,4);value=xenos::GpuSwap(value,key.endianness);
-          std::memcpy(blocks.data()+(y*128+x)*16+word*4,&value,4);
-        }
+      std::memcpy(raw.data(),data,guest_size);
+      lock_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-lock_start).count());
+    }
+    const bool tiled=key.tiled;
+    const auto endian=key.endianness;
+    const uint32_t row_pitch=layout.row_pitch_bytes;
+    const uint32_t pitch_blocks=row_pitch/16;
+    for(uint32_t y=0;y<64;++y)for(uint32_t x=0;x<128;++x) {
+      uint32_t at=tiled?uint32_t(texture_util::GetTiledOffset2D(x,y,pitch_blocks,4)):y*row_pitch+x*16;
+      if(uint64_t(at)+16>guest_size)return;
+      for(uint32_t word=0;word<4;++word) {
+        uint32_t value;std::memcpy(&value,raw.data()+at+word*4,4);value=xenos::GpuSwap(value,endian);
+        std::memcpy(blocks.data()+(y*128+x)*16+word*4,&value,4);
       }
     }
     const auto hash=dwg2::atlas::Hash(blocks);
-    if((hash.a==0x44a946c9ce7324edULL&&hash.b==0xd764f0715b061c72ULL) ||
-       (hash.a==0xc566bb65c1c5f3f2ULL&&hash.b==0x8bf355447c8ce185ULL)) {
+    const bool hit=(hash.a==0x44a946c9ce7324edULL&&hash.b==0xd764f0715b061c72ULL) ||
+                   (hash.a==0xc566bb65c1c5f3f2ULL&&hash.b==0x8bf355447c8ce185ULL);
+    if(hit) {
       texture.dwg2_atlas_kind=5;texture.dwg2_original=blocks;
       REXGPU_INFO("DWG2 identified options controller diagram");
     }
+    record_hot(total_start,lock_us,hit);
     return;
   }
   bool possible=false;
@@ -73,24 +110,52 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
      key.dimension!=xenos::DataDimension::k2DOrStacked||key.GetDepthOrArraySize()!=1||key.mip_max_level)return;
   const auto& layout=texture.guest_layout().base;
   const uint32_t address=key.base_page<<12;
-  if(!address||uint64_t(address)+texture.GetGuestBaseSize()>0x20000000ULL)return;
-  static thread_local std::vector<uint8_t> pixels;
+  const uint32_t guest_size=texture.GetGuestBaseSize();
+  if(!address||!guest_size||!width||!height||uint64_t(address)+guest_size>0x20000000ULL)return;
+  if(shared_memory().IsPageGpuWritten(address))return;
+  const auto total_start=Clock::now();
+  static thread_local std::vector<uint8_t> raw,pixels;
+  raw.resize(guest_size);
   pixels.resize(size_t(width)*height*4);
+  uint64_t lock_us=0;
   {
+    const auto lock_start=Clock::now();
     rex::thread::global_critical_region region;auto lock=region.Acquire();
     const uint8_t* data=command_processor_.Dwg2Memory().TranslatePhysical(address);
-    for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x) {
-      uint32_t at=key.tiled?uint32_t(texture_util::GetTiledOffset2D(x,y,layout.row_pitch_bytes/4,2)):
-                           y*layout.row_pitch_bytes+x*4;
-      if(uint64_t(at)+4>texture.GetGuestBaseSize())return;
-      uint32_t value;std::memcpy(&value,data+at,4);
-      value=xenos::GpuSwap(value,key.endianness);
-      std::memcpy(pixels.data()+(size_t(y)*width+x)*4,&value,4);
+    std::memcpy(raw.data(),data,guest_size);
+    lock_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-lock_start).count());
+  }
+  const bool tiled=key.tiled;
+  const auto endian=key.endianness;
+  const uint32_t pitch_bytes=layout.row_pitch_bytes;
+  const uint32_t pitch_dwords=pitch_bytes/4;
+  if(!tiled) {
+    if(uint64_t(height-1)*pitch_bytes+uint64_t(width)*4>guest_size)return;
+    for(uint32_t y=0;y<height;++y) {
+      const uint8_t* row_src=raw.data()+size_t(y)*pitch_bytes;
+      uint8_t* row_dst=pixels.data()+size_t(y)*width*4;
+      for(uint32_t x=0;x<width;++x) {
+        uint32_t value;std::memcpy(&value,row_src+size_t(x)*4,4);
+        value=xenos::GpuSwap(value,endian);
+        std::memcpy(row_dst+size_t(x)*4,&value,4);
+      }
+    }
+  } else {
+    for(uint32_t y=0;y<height;++y) {
+      uint8_t* row_dst=pixels.data()+size_t(y)*width*4;
+      for(uint32_t x=0;x<width;++x) {
+        const uint32_t at=uint32_t(texture_util::GetTiledOffset2D(x,y,pitch_dwords,2));
+        if(uint64_t(at)+4>guest_size)return;
+        uint32_t value;std::memcpy(&value,raw.data()+at,4);
+        value=xenos::GpuSwap(value,endian);
+        std::memcpy(row_dst+size_t(x)*4,&value,4);
+      }
     }
   }
   texture.dwg2_atlas_kind=dwg2::atlas::Identify(pixels,width,height);
   if(texture.dwg2_atlas_kind>=2)texture.dwg2_original=pixels;
   if(texture.dwg2_atlas_kind)REXGPU_INFO("DWG2 identified HUD/prompt atlas: {}x{}, kind {}",width,height,texture.dwg2_atlas_kind);
+  record_hot(total_start,lock_us,texture.dwg2_atlas_kind!=0);
 }
 void D3D12TextureCache::Dwg2ApplyAtlas(D3D12Texture& texture) {
   if(texture.dwg2_original.empty())return;

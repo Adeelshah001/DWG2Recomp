@@ -89,6 +89,11 @@ struct Strings {
   const char* fps_counter;
   const char* vsync;
   const char* turbo_mode;
+  const char* reciprocal_friendship;
+  const char* on_recommended;
+  const char* reciprocal_note;
+  const char* autosave;
+  const char* autosave_note;
 
   const char* button_prompts;
   const char* prompt_auto;
@@ -155,6 +160,8 @@ struct Strings {
   const char* toast_save_fps_counter_err;
   const char* toast_save_vsync_err;
   const char* toast_save_turbo_err;
+  const char* toast_save_reciprocal_err;
+  const char* toast_save_autosave_err;
   const char* toast_save_prompts_err;
   const char* toast_save_language_err;
   const char* toast_save_voice_err;
@@ -217,6 +224,11 @@ inline constexpr Strings kTables[6] = {
         "FPS Counter",
         "VSync",
         "Turbo Mode (+10%)",
+        "Reciprocal Friendship",
+        "On (Recommended)",
+        "Mirrors gains and drops both ways (applies next mission).",
+        "Autosave",
+        "Saves automatically after missions (applies after Game Over too).",
         "Button Prompts",
         "Auto",
         "Keyboard",
@@ -278,6 +290,8 @@ inline constexpr Strings kTables[6] = {
         "Could not save FPS counter.",
         "Could not save VSync setting.",
         "Could not save Turbo Mode.",
+        "Could not save Reciprocal Friendship setting.",
+        "Could not save Autosave setting.",
         "Could not save prompt style.",
         "Could not save language setting.",
         "Could not save voice language setting.",
@@ -344,6 +358,11 @@ inline constexpr Strings kTables[6] = {
         "Compteur FPS",
         "VSync",
         "Mode Turbo (+10%)",
+        "Amitié réciproque",
+        "Oui (Recommandé)",
+        "Partage les gains et pertes dans les deux sens (prochaine mission).",
+        "Sauvegarde auto",
+        "Sauvegarde auto après les missions (y compris après Game Over).",
         "Icônes de boutons",
         "Auto",
         "Clavier",
@@ -405,6 +424,8 @@ inline constexpr Strings kTables[6] = {
         "Impossible d'enregistrer le compteur FPS.",
         "Impossible d'enregistrer la VSync.",
         "Impossible d'enregistrer le mode Turbo.",
+        "Impossible d'enregistrer le paramètre d'amitié réciproque.",
+        "Impossible d'enregistrer la sauvegarde auto.",
         "Impossible d'enregistrer le style d'icônes.",
         "Impossible d'enregistrer la langue.",
         "Impossible d'enregistrer la langue des voix.",
@@ -471,6 +492,11 @@ inline constexpr Strings kTables[6] = {
         "FPS-Zähler",
         "VSync",
         "Turbo-Modus (+10%)",
+        "Gegenseitige Freundschaft",
+        "Ein (Empfohlen)",
+        "Spiegelt Gewinne und Verluste beidseitig (ab nächster Mission).",
+        "Autom. Speichern",
+        "Speichert nach Missionen automatisch (gilt auch nach Game Over).",
         "Tastensymbole",
         "Auto",
         "Tastatur",
@@ -532,6 +558,8 @@ inline constexpr Strings kTables[6] = {
         "FPS-Zähler konnte nicht gespeichert werden.",
         "VSync konnte nicht gespeichert werden.",
         "Turbo-Modus konnte nicht gespeichert werden.",
+        "Einstellung für gegenseitige Freundschaft nicht gespeichert.",
+        "Autosave-Einstellung konnte nicht gespeichert werden.",
         "Symbolstil konnte nicht gespeichert werden.",
         "Sprache konnte nicht gespeichert werden.",
         "Sprachausgabe konnte nicht gespeichert werden.",
@@ -598,6 +626,11 @@ inline constexpr Strings kTables[6] = {
         "Contatore FPS",
         "VSync",
         "Modalità Turbo (+10%)",
+        "Amicizia reciproca",
+        "Sì (Consigliato)",
+        "Condivide guadagni e cali in entrambi i sensi (proxima missione).",
+        "Salvataggio auto",
+        "Salva in automatico dopo le missioni (vale anche dopo Game Over).",
         "Icone pulsanti",
         "Auto",
         "Tastiera",
@@ -659,6 +692,8 @@ inline constexpr Strings kTables[6] = {
         "Impossibile salvare il contatore FPS.",
         "Impossibile salvare VSync.",
         "Impossibile salvare modalità Turbo.",
+        "Impossibile salvare l'impostazione Amicizia reciproca.",
+        "Impossibile salvare l'impostazione di salvataggio auto.",
         "Impossibile salvare stile pulsanti.",
         "Impossibile salvare la lingua.",
         "Impossibile salvare la lingua voci.",
@@ -725,6 +760,11 @@ inline constexpr Strings kTables[6] = {
         "Contador de FPS",
         "VSync",
         "Modo Turbo (+10%)",
+        "Amistad recíproca",
+        "Sí (Recomendado)",
+        "Refleja subidas y bajadas en ambos sentidos (próxima misión).",
+        "Autoguardado",
+        "Guarda automáticamente tras misiones (también tras Game Over).",
         "Iconos de botones",
         "Auto",
         "Teclado",
@@ -786,6 +826,8 @@ inline constexpr Strings kTables[6] = {
         "No se pudo guardar contador FPS.",
         "No se pudo guardar VSync.",
         "No se pudo guardar modo Turbo.",
+        "No se pudo guardar la opción de Amistad recíproca.",
+        "No se pudo guardar la opción de autoguardado.",
         "No se pudo guardar estilo de iconos.",
         "No se pudo guardar el idioma.",
         "No se pudo guardar el idioma de voces.",
@@ -852,6 +894,11 @@ inline constexpr Strings kTables[6] = {
         "FPS表示",
         "垂直同期",
         "ターボモード (+10%)",
+        "双方向の友好度",
+        "ON (おすすめ)",
+        "次のミッションから適用されます。",
+        "オートセーブ",
+        "ミッション終了時に自動保存（ゲームオーバー時にも適用）。",
         "ボタン表示",
         "自動",
         "キーボード",
@@ -913,6 +960,8 @@ inline constexpr Strings kTables[6] = {
         "FPS表示設定を保存できませんでした。",
         "垂直同期設定を保存できませんでした。",
         "ターボモードを保存できませんでした。",
+        "双方向の友好度の設定を保存できませんでした。",
+        "オートセーブ設定を保存できませんでした。",
         "ボタン表示設定を保存できませんでした。",
         "言語設定を保存できませんでした。",
         "音声言語設定を保存できませんでした。",

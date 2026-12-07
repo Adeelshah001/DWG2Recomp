@@ -12,6 +12,7 @@
 #include <mmsystem.h>
 
 #include <rex/chrono/clock.h>
+#include <rex/cvar.h>
 #include "fixed60.h"
 #include "region_addrs.h"
 #include "video_control.h"
@@ -39,12 +40,14 @@ using BattleClock = std::chrono::steady_clock;
 thread_local bool fixed_battle_step = false;
 thread_local bool measure_battle_swap = false;
 thread_local bool outer_battle_swap = false;
+thread_local bool in_gpu_wait_swap = false;
 std::atomic<bool> battle_swap_unlock{false};
 std::atomic<bool> particle_worker_empty_parked{false};
 std::atomic<int> last_queued_interval{-1}, last_callback_interval{-1};
 std::atomic<unsigned> battle_ticks{0}, battle_draws{0};
 thread_local BattleClock::duration outer_swap_gpu_wait{};
 thread_local unsigned outer_swap_poll_count = 0;
+thread_local unsigned off_swap_poll_count = 0;
 thread_local dwg2::timing::Fixed60 battle_clock;
 thread_local uint64_t battle_sample_ticks{};
 
@@ -167,9 +170,11 @@ void SyncBattlePacing(bool battle_active) {
   }
   const int fps = Dwg2CurrentFpsSetting();
   const int applied = fn(battle_active, desired);
+  const bool submit_applied =
+      rex::cvar::SetFlagByName("d3d12_submit_on_primary_buffer_end", battle_active ? "true" : "false");
   if (applied) current_state.store(state, std::memory_order_relaxed);
-  REXLOG_INFO("DWG2 GPU vsync: battle_active={} fps_cap={} vsync={} applied={}", battle_active, fps,
-              desired != 0, applied != 0);
+  REXLOG_INFO("DWG2 GPU vsync: battle_active={} fps_cap={} vsync={} applied={} submit_on_pb={} ({})",
+              battle_active, fps, desired != 0, applied != 0, battle_active, submit_applied);
 }
 
 #if defined(DWG2_REGION_JP)
@@ -530,10 +535,31 @@ REX_HOOK_RAW(DWG2_SUB_VIEW_UPLOAD) {
 
 REX_HOOK_RAW(DWG2_SUB_GPU_WAIT_SWAP) {
   if (!outer_battle_swap) {
-#if defined(DWG2_REGION_JP)
-    outer_swap_poll_count = 0;
-#endif
+    off_swap_poll_count = 0;
+    in_gpu_wait_swap = true;
+    const bool trace = REXCVAR_GET(dwg2_diag_trace);
+    const auto start = trace ? BattleClock::now() : BattleClock::time_point{};
     DWG2_IMP_GPU_WAIT_SWAP(ctx, base);
+    in_gpu_wait_swap = false;
+    if (!trace) return;
+    const double ms = std::chrono::duration<double, std::milli>(BattleClock::now() - start).count();
+    static thread_local ULONGLONG last_log = 0;
+    static thread_local unsigned calls = 0;
+    static thread_local double total_ms = 0.0, max_ms = 0.0;
+    ++calls;
+    total_ms += ms;
+    if (ms > max_ms) max_ms = ms;
+    const auto now = GetTickCount64();
+    if (!last_log) {
+      last_log = now;
+    } else if (now - last_log >= 1000) {
+      REXLOG_INFO("DWG2 off-swap gpu wait: calls={} total_ms={:.2f} max_ms={:.2f}", calls, total_ms,
+                  max_ms);
+      last_log = now;
+      calls = 0;
+      total_ms = 0.0;
+      max_ms = 0.0;
+    }
     return;
   }
   outer_swap_poll_count = 0;
@@ -544,12 +570,9 @@ REX_HOOK_RAW(DWG2_SUB_GPU_WAIT_SWAP) {
 
 REX_HOOK_RAW(DWG2_SUB_GPU_POLL) {
   // The Xbox delay instructions in this poll compile away on the host.
-#if defined(DWG2_REGION_JP)
-  if (ctx.lr == dwg2::addrs::kGpuPollCaller) {
-#else
-  if (outer_battle_swap && ctx.lr == dwg2::addrs::kGpuPollCaller) {
-#endif
-    if (++outer_swap_poll_count <= 64) {
+  if (ctx.lr == dwg2::addrs::kGpuPollCaller && (outer_battle_swap || in_gpu_wait_swap)) {
+    unsigned& polls = outer_battle_swap ? outer_swap_poll_count : off_swap_poll_count;
+    if (++polls <= 64) {
       YieldProcessor();
     } else {
       SwitchToThread();
@@ -564,6 +587,10 @@ REX_HOOK_RAW(DWG2_SUB_GUEST_SWAP) {
   static thread_local BattleClock::duration in_swap{}, gpu_wait{};
   static thread_local unsigned swaps = 0;
   static thread_local int prior_cap = -1;
+  if (ctx.lr == dwg2::addrs::kGuestSwapCaller) {
+    // Keep 1 ms timer resolution in menus too so VBlank/WAIT_REG_MEM sleeps do not hit 15.6 ms ticks.
+    timer_res.Set(true);
+  }
   const bool measure = measure_battle_swap && ctx.lr == dwg2::addrs::kGuestSwapCaller;
   if (!measure) {
     if (ctx.lr == dwg2::addrs::kGuestSwapCaller) {
@@ -572,7 +599,6 @@ REX_HOOK_RAW(DWG2_SUB_GUEST_SWAP) {
       gpu_wait = {};
       next_guest_swap = {};
       prior_cap = -1;
-      timer_res.Set(false);
     }
     if (!battle_swap_unlock.load(std::memory_order_relaxed)) SyncBattlePacing(false);
     DWG2_IMP_GUEST_SWAP(ctx, base);
@@ -591,7 +617,6 @@ REX_HOOK_RAW(DWG2_SUB_GUEST_SWAP) {
   gpu_wait += outer_swap_gpu_wait;
 
   const int fps_cap = Dwg2CurrentFpsSetting();
-  timer_res.Set(fps_cap > 0);
   if (fps_cap > 0) {
     const auto interval = std::chrono::duration_cast<BattleClock::duration>(
         std::chrono::duration<double>(1.0 / fps_cap));

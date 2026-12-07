@@ -17,7 +17,8 @@ struct Snapshot {
  uint32_t caller=0,mode=0,state=0,ready=0,buffer=0;
  uint32_t magic=0,count=0,stride=0,occupied=0,data_offset=0;
 };
-inline bool CanSaveFirstSlot(const Snapshot& s) {
+inline bool CanSaveFirstSlot(const Snapshot& s, bool enabled = true) {
+ if(!enabled)return false;
  // Dedicated save-screen update entry points; the Options save/load controller
  // (USA/EU 82168934/82168984, JP 8212670C/8212673C) and load callers remain untouched.
  if(!IsAutomaticSaveCaller(s.caller))return false;
@@ -34,7 +35,7 @@ inline bool CanShortenMissionSaveMessage(uint32_t state, uint32_t result, int32_
  return state == 8 && (result & 1) != 0 && timer > 0;
 }
 
-inline bool CanStartResultsSave(uint32_t vtable, uint32_t state, uint32_t dialog_phase) {
- return vtable == kResultsSaveVtable && state == 0 && (dialog_phase == 4 || dialog_phase == 5);
+inline bool CanStartResultsSave(uint32_t vtable, uint32_t state, uint32_t dialog_phase, bool enabled = true) {
+ return enabled && vtable == kResultsSaveVtable && state == 0 && (dialog_phase == 4 || dialog_phase == 5);
 }
 }

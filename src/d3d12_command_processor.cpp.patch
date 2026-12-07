@@ -6,23 +6,62 @@
  /**
   ******************************************************************************
   * Xenia : Xbox 360 Emulator Research Project                                 *
-@@ -9,6 +11,7 @@
+@@ -9,7 +11,10 @@
   * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
   */
  
 +#include "resolved_ranges.h"
  #include <algorithm>
++#include <chrono>
++#include <cstdlib>
  #include <cstdarg>
  #include <cstring>
-@@ -48,6 +51,7 @@
+ #include <sstream>
+@@ -48,6 +53,43 @@
      .lifecycle(rex::cvar::Lifecycle::kHotReload);
  
  namespace rex::graphics::d3d12 {
 +#include "d3d12_live_resolution.inc"
++namespace {
++struct Dwg2GpuWindowDiag {
++  using Clock = std::chrono::steady_clock;
++  Clock::time_point start = Clock::now();
++  uint64_t swaps = 0, batches = 0, submits = 0, draws = 0, vb_reqs = 0, resolves = 0, fence_waits = 0;
++  uint64_t fence_us = 0, swap_us = 0;
++  uint32_t sub_draws = 0;
++  bool sub_barrier_work = false;
++  void MaybeFlush() {
++    const auto now = Clock::now();
++    if (now - start < std::chrono::seconds(5)) return;
++    static const bool force = [] {
++      const char* v = std::getenv("DWG2_GPU_DIAG");
++      return v && v[0] == '1' && v[1] == '\0';
++    }();
++    if (force || (swaps >= 5 && swaps < 250)) {
++      REXGPU_INFO(
++          "DWG2 gpu window: swaps={} batches={} submits={} draws={} vb_reqs={} resolves={} "
++          "fence_waits={} fence_ms={:.2f} swap_ms={:.2f}",
++          swaps, batches, submits, draws, vb_reqs, resolves, fence_waits,
++          double(fence_us) / 1000.0, double(swap_us) / 1000.0);
++    }
++    start = now;
++    swaps = batches = submits = draws = vb_reqs = resolves = fence_waits = fence_us = swap_us = 0;
++  }
++};
++struct Dwg2GpuUsScope {
++  using Clock = std::chrono::steady_clock;
++  uint64_t& acc;
++  Clock::time_point t = Clock::now();
++  ~Dwg2GpuUsScope() {
++    acc += uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count());
++  }
++};
++thread_local Dwg2GpuWindowDiag dwg2_gpu_diag;
++}  // namespace
  
  // Generated with `xb buildshaders`.
  namespace shaders {
-@@ -147,6 +151,7 @@
+@@ -147,6 +189,7 @@
  void D3D12CommandProcessor::InitializeShaderStorage(const std::filesystem::path& cache_root,
                                                      uint32_t title_id, bool blocking) {
    CommandProcessor::InitializeShaderStorage(cache_root, title_id, blocking);
@@ -30,7 +69,7 @@
    pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
  }
  
-@@ -1627,6 +1632,7 @@
+@@ -1627,6 +1670,7 @@
  }
  
  void D3D12CommandProcessor::ShutdownContext() {
@@ -38,7 +77,19 @@
    AwaitAllQueueOperationsCompletion();
    InvalidateAllVertexBufferResidency();
    ShutdownOcclusionQueryResources();
-@@ -2253,7 +2259,7 @@
+@@ -1894,6 +1938,11 @@
+ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbuffer_width,
+                                       uint32_t frontbuffer_height) {
+   SCOPE_profile_cpu_f("gpu");
++  ++dwg2_gpu_diag.swaps;
++  struct SwapDiagGuard {
++    Dwg2GpuUsScope timer{dwg2_gpu_diag.swap_us};
++    ~SwapDiagGuard() { dwg2_gpu_diag.MaybeFlush(); }
++  } swap_diag_guard;
+   vertex_buffers_in_sync_[0] = 0;
+   vertex_buffers_in_sync_[1] = 0;
+ 
+@@ -2253,12 +2302,15 @@
  
    // End the frame even if did not present for any reason (the image refresher
    // was not called), to prevent leaking per-frame resources.
@@ -47,7 +98,34 @@
  }
  
  void D3D12CommandProcessor::OnPrimaryBufferEnd() {
-@@ -2439,6 +2445,8 @@
+-  if (REXCVAR_GET(d3d12_submit_on_primary_buffer_end) && submission_open_ &&
+-      CanEndSubmissionImmediately()) {
++  ++dwg2_gpu_diag.batches;
++  if (submission_open_ && CanEndSubmissionImmediately() &&
++      (REXCVAR_GET(d3d12_submit_on_primary_buffer_end) ||
++       dwg2_gpu_diag.sub_barrier_work ||
++       dwg2_gpu_diag.sub_draws >= 64)) {
+     EndSubmission(false);
+   }
+ }
+@@ -2275,6 +2327,8 @@
+   SCOPE_profile_cpu_f("gpu");
+ #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
+ 
++  ++dwg2_gpu_diag.draws;
++  ++dwg2_gpu_diag.sub_draws;
+   ID3D12Device* device = GetD3D12Provider().GetDevice();
+   const RegisterFile& regs = *register_file_;
+ 
+@@ -2326,6 +2380,7 @@
+   }
+   bool memexport_used_pixel = pixel_shader && (pixel_shader->memexport_eM_written() != 0);
+   bool memexport_used = memexport_used_vertex || memexport_used_pixel;
++  if (memexport_used) dwg2_gpu_diag.sub_barrier_work = true;
+ 
+   if (!BeginSubmission(true)) {
+     return false;
+@@ -2439,6 +2494,8 @@
    viewport_key.flags = (uint32_t(convert_z_to_float24) << 0) |
                         (uint32_t(host_render_targets_used) << 1) | (uint32_t(ps_writes_depth) << 2);
  
@@ -56,7 +134,7 @@
    draw_util::ViewportInfo viewport_info;
    if (viewport_cache_valid_ && viewport_key == previous_viewport_key_) {
      viewport_info = previous_viewport_info_;
-@@ -2447,6 +2455,7 @@
+@@ -2447,6 +2504,7 @@
                                     D3D12_VIEWPORT_BOUNDS_MAX, D3D12_VIEWPORT_BOUNDS_MAX, false,
                                     normalized_depth_control, convert_z_to_float24,
                                     host_render_targets_used, ps_writes_depth, viewport_info);
@@ -64,7 +142,7 @@
      previous_viewport_key_ = viewport_key;
      previous_viewport_info_ = viewport_info;
      viewport_cache_valid_ = true;
-@@ -2454,10 +2463,12 @@
+@@ -2454,10 +2512,12 @@
  
    draw_util::Scissor scissor;
    draw_util::GetScissor(regs, scissor);
@@ -81,7 +159,7 @@
  
    // Update viewport, scissor, blend factor and stencil reference.
    UpdateFixedFunctionState(viewport_info, scissor, primitive_polygonal, normalized_depth_control);
-@@ -2484,9 +2495,6 @@
+@@ -2484,9 +2544,6 @@
        vfetch_bits_remaining &= ~(uint32_t(1) << j);
        uint32_t vfetch_index = i * 32 + j;
        uint64_t vfetch_bit = uint64_t(1) << (vfetch_index & 63);
@@ -91,7 +169,7 @@
        xenos::xe_gpu_vertex_fetch_t vfetch_constant = regs.GetVertexFetch(vfetch_index);
        switch (vfetch_constant.type) {
          case xenos::FetchConstantType::kVertex:
-@@ -2507,10 +2515,6 @@
+@@ -2507,10 +2564,7 @@
            return false;
        }
        VertexBufferState& state = vertex_buffer_states_[vfetch_index];
@@ -99,10 +177,19 @@
 -        vertex_buffers_in_sync_[vfetch_index >> 6] |= vfetch_bit;
 -        continue;
 -      }
++      ++dwg2_gpu_diag.vb_reqs;
        if (!shared_memory_->RequestRange(vfetch_constant.address << 2, vfetch_constant.size << 2)) {
          REXGPU_ERROR(
              "Failed to request vertex buffer at 0x{:08X} (size {}) in the "
-@@ -2880,8 +2884,10 @@
+@@ -2874,14 +2928,18 @@
+ #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
+   SCOPE_profile_cpu_f("gpu");
+ #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
++  ++dwg2_gpu_diag.resolves;
++  dwg2_gpu_diag.sub_barrier_work = true;
+   if (!BeginSubmission(true)) {
+     return false;
+   }
    ReadbackResolveMode readback_mode = GetReadbackResolveMode(REXCVAR_GET(d3d12_readback_resolve));
    if (readback_mode == ReadbackResolveMode::kDisabled) {
      uint32_t written_address, written_length;
@@ -114,7 +201,7 @@
    }
    return IssueCopy_ReadbackResolvePath();
  }
-@@ -2893,15 +2899,22 @@
+@@ -2893,15 +2951,22 @@
      return false;
    }
  
@@ -142,7 +229,7 @@
    uint64_t resolve_key = MakeReadbackResolveKey(written_address, written_length);
    ReadbackBuffer& rb = readback_buffers_[resolve_key];
    rb.last_used_frame = frame_current_;
-@@ -2919,7 +2932,7 @@
+@@ -2919,7 +2984,7 @@
              &ui::d3d12::util::kHeapPropertiesReadback, provider.GetHeapFlagCreateNotZeroed(),
              &buffer_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer)))) {
        REXGPU_ERROR("Failed to create a {} MB readback buffer", size >> 20);
@@ -151,7 +238,7 @@
      }
      if (rb.buffers[write_index]) {
        if (rb.mapped_data[write_index]) {
-@@ -2938,36 +2951,35 @@
+@@ -2938,36 +3003,35 @@
    }
  
    if (!rb.buffers[write_index]) {
@@ -197,7 +284,7 @@
      }
  
      uint32_t downscale_buffer_size = AlignReadbackBufferSize(written_length);
-@@ -2984,7 +2996,7 @@
+@@ -2984,7 +3048,7 @@
                IID_PPV_ARGS(&buffer)))) {
          REXGPU_ERROR("Failed to create a {} MB resolve downscale buffer",
                       downscale_buffer_size >> 20);
@@ -206,7 +293,7 @@
        }
        if (resolve_downscale_buffer_) {
          resources_for_deletion_.emplace_back(GetCurrentSubmission(),
-@@ -2995,23 +3007,23 @@
+@@ -2995,23 +3059,23 @@
      }
  
      if (!resolve_downscale_buffer_) {
@@ -234,7 +321,7 @@
      }
  
      const ui::d3d12::D3D12Provider& provider = GetD3D12Provider();
-@@ -3069,14 +3081,14 @@
+@@ -3069,14 +3133,14 @@
                                                 written_address, written_length);
    }
  
@@ -251,7 +338,7 @@
    }
  
    bool is_cache_miss = false;
-@@ -3085,16 +3097,18 @@
+@@ -3085,16 +3149,18 @@
      is_cache_miss = true;
      read_index = write_index;
      if (!AwaitAllQueueOperationsCompletion()) {
@@ -274,7 +361,33 @@
      }
    }
  
-@@ -3192,6 +3206,10 @@
+@@ -3118,7 +3184,11 @@
+                     SUCCEEDED(queue_operations_since_submission_fence_->SetEventOnCompletion(
+                         fence_value, fence_completion_event_)))) {
+         PROFILE_CMD_BUFFER_STALL();
+-        WaitForSingleObject(fence_completion_event_, INFINITE);
++        ++dwg2_gpu_diag.fence_waits;
++        {
++          Dwg2GpuUsScope timer{dwg2_gpu_diag.fence_us};
++          WaitForSingleObject(fence_completion_event_, INFINITE);
++        }
+         queue_operations_done_since_submission_signal_ = false;
+       } else {
+         REXGPU_ERROR(
+@@ -3137,7 +3207,11 @@
+     if (SUCCEEDED(
+             submission_fence_->SetEventOnCompletion(await_submission, fence_completion_event_))) {
+       PROFILE_CMD_BUFFER_STALL();
+-      WaitForSingleObject(fence_completion_event_, INFINITE);
++      ++dwg2_gpu_diag.fence_waits;
++      {
++        Dwg2GpuUsScope timer{dwg2_gpu_diag.fence_us};
++        WaitForSingleObject(fence_completion_event_, INFINITE);
++      }
+       submission_completed_ = submission_fence_->GetCompletedValue();
+     }
+   }
+@@ -3192,6 +3266,10 @@
    primitive_processor_->CompletedSubmissionUpdated();
  
    texture_cache_->CompletedSubmissionUpdated(submission_completed_);
@@ -285,7 +398,17 @@
  }
  
  void D3D12CommandProcessor::LogDeviceRemovalDiagnostics(ID3D12Device* device, HRESULT reason) {
-@@ -3652,6 +3670,8 @@
+@@ -3400,6 +3478,9 @@
+   }
+ 
+   if (submission_open_) {
++    ++dwg2_gpu_diag.submits;
++    dwg2_gpu_diag.sub_draws = 0;
++    dwg2_gpu_diag.sub_barrier_work = false;
+     assert_false(scratch_buffer_used_);
+ 
+     if (active_occlusion_query_.valid && occlusion_query_heap_) {
+@@ -3652,6 +3733,8 @@
  
    // Flags.
    uint32_t flags = 0;
@@ -294,7 +417,7 @@
    // Whether shared memory is an SRV or a UAV. Because a resource can't be in a
    // read-write (UAV) and a read-only (SRV, IBV) state at once, if any shader in
    // the pipeline uses memexport, the shared memory buffer must be a UAV.
-@@ -3802,10 +3822,10 @@
+@@ -3802,10 +3885,10 @@
      // to radius conversion to avoid multiplying the per-vertex diameter by an
      // additional constant in the shader.
      float point_screen_diameter_to_ndc_radius_x =

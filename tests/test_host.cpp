@@ -12,6 +12,7 @@
 #include "pc_storage_text.h"
 #include "player_control_settings.h"
 #include "prompt_control.h"
+#include "reciprocal_friendship.h"
 #include "startup_notice_policy.h"
 #include "ui_atlas.h"
 #if __has_include(<stb_image.h>)
@@ -215,10 +216,13 @@ int main() {
     ss.stride = 0x000A4000;
     ss.data_offset = 64;
     CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss, false));
     ss.caller = dwg2::saving::kResultsSaveCaller;
     CHECK(dwg2::saving::CanSaveFirstSlot(ss));
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss, false));
     ss.caller = dwg2::addrs::kAutoSaveOptionsCaller;
     CHECK(dwg2::saving::CanSaveFirstSlot(ss) && !dwg2::saving::IsMissionSaveCaller(ss.caller));
+    CHECK(!dwg2::saving::CanSaveFirstSlot(ss, false));
     ss.caller = 0x82168934u;
     CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
     ss.caller = 0x8212670Cu;
@@ -228,6 +232,8 @@ int main() {
     CHECK(!dwg2::saving::CanSaveFirstSlot(ss));
     CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 5));
     CHECK(dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 4));
+    CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 5, false));
+    CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 4, false));
     CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, 0, 1));
     for (uint32_t state = 1; state <= 7; ++state)
       CHECK(!dwg2::saving::CanStartResultsSave(dwg2::saving::kResultsSaveVtable, state, 5));
@@ -677,12 +683,14 @@ int main() {
     const std::array<dwg2::input::Profile, 3> saved_profiles = {
         dwg2::input::Get(0), dwg2::input::Get(1), dwg2::input::Get(2)};
     bool m_paused = false, m_full = false, m_fps_cnt = false, m_vsync = false, m_turbo = false,
-         m_quit = false, m_jp_avail = false, m_alt_fmv_extracted = false, m_extract_should_fail = false,
-         m_jp_game_avail = false, m_en_game_avail = true;
+         m_recip = false, m_autosave = true, m_quit = false, m_jp_avail = false,
+         m_alt_fmv_extracted = false, m_extract_should_fail = false, m_jp_game_avail = false,
+         m_en_game_avail = true;
     int m_res = 1, m_fov = 0, m_fps = 60, m_prompts = 0, m_base_region = 0, m_voice = 0,
         m_fmv = 0, m_lang = 1, m_save_calls = 0, m_restarts = 0, m_voice_restarts = 0,
         m_fmv_live_calls = 0, m_fmv_extract_calls = 0, m_lang_restarts = 0,
-        m_update_checks = 0, m_turbo_set_calls = 0;
+        m_update_checks = 0, m_turbo_set_calls = 0, m_recip_set_calls = 0,
+        m_autosave_set_calls = 0;
     std::string m_extract_toast_override;
 
     dwg2::recomp_menu::Actions act{};
@@ -697,6 +705,16 @@ int main() {
     act.set_fps_counter = [&](bool v) -> std::string { m_fps_cnt = v; return {}; };
     act.set_vsync = [&](bool v) -> std::string { m_vsync = v; return {}; };
     act.set_turbo = [&](bool v) -> std::string { ++m_turbo_set_calls; m_turbo = v; return {}; };
+    act.set_reciprocal_friendship = [&](bool v) -> std::string {
+      ++m_recip_set_calls;
+      m_recip = v;
+      return {};
+    };
+    act.set_autosave = [&](bool v) -> std::string {
+      ++m_autosave_set_calls;
+      m_autosave = v;
+      return {};
+    };
     act.set_prompts = [&](int p) -> std::string { m_prompts = p; return {}; };
     act.apply_voice_language = [&](int v) -> std::string {
       m_voice = v;
@@ -735,6 +753,8 @@ int main() {
     act.fps_counter = [&]() { return m_fps_cnt; };
     act.vsync = [&]() { return m_vsync; };
     act.turbo = [&]() { return m_turbo; };
+    act.reciprocal_friendship = [&]() { return m_recip; };
+    act.autosave = [&]() { return m_autosave; };
     act.prompt_choice = [&]() { return m_prompts; };
     act.base_region = [&]() { return m_base_region; };
     act.voice_language = [&]() { return m_voice; };
@@ -746,9 +766,9 @@ int main() {
     act.jp_game_available = [&]() { return m_jp_game_avail; };
     act.en_game_available = [&]() { return m_en_game_avail; };
 
-    CHECK(dwg2::recomp_menu::kMainItemCount == 16);
-    CHECK(dwg2::recomp_menu::kMainRowCount == 14);
-    CHECK(dwg2::recomp_menu::MaxMainScroll() == 5);
+    CHECK(dwg2::recomp_menu::kMainItemCount == 18);
+    CHECK(dwg2::recomp_menu::kMainRowCount == 16);
+    CHECK(dwg2::recomp_menu::MaxMainScroll() == 8);
     dwg2::recomp_menu::SetOpen(false);
     CHECK(!dwg2::recomp_menu::IsOpen());
     dwg2::recomp_menu::Toggle(false);
@@ -943,6 +963,64 @@ int main() {
         dwg2::settings::Document doc;
         CHECK(dwg2::settings::Read(tmp_ini, doc));
         CHECK(dwg2::settings::Integer(doc, "video", "turbo", -1, 0, 1) == expected);
+      }
+      std::filesystem::remove(tmp_ini, ec);
+    }
+    kb_tap(40);  // Reciprocal Friendship (below Turbo Mode)
+    CHECK(!m_recip && m_recip_set_calls == 0);
+    CHECK(!dwg2::recomp_menu::Snapshot(act).reciprocal_friendship);
+    kb_tap(13);  // false -> true
+    CHECK(m_recip && dwg2::recomp_menu::Snapshot(act).reciprocal_friendship && m_recip_set_calls == 1);
+    kb_tap(39);  // Right while already On -> no-op
+    CHECK(m_recip && m_recip_set_calls == 1);
+    kb_tap(37);  // Left -> Off
+    CHECK(!m_recip && m_recip_set_calls == 2);
+    kb_tap(37);  // Left while already Off -> no-op
+    CHECK(!m_recip && m_recip_set_calls == 2);
+    {
+      const auto tmp_ini =
+          std::filesystem::temp_directory_path() / L"dwg2_recip_settings_test.ini";
+      std::error_code ec;
+      std::filesystem::remove(tmp_ini, ec);
+      {
+        std::ofstream out(tmp_ini, std::ios::binary | std::ios::trunc);
+        out << "[general]\nlanguage = 1\nreciprocal_friendship = 0\n";
+      }
+      for (int expected : {1, 0, 1, 0}) {
+        CHECK(dwg2::settings::Update(
+            tmp_ini, {{"general/reciprocal_friendship", std::to_string(expected)}}));
+        dwg2::settings::Document doc;
+        CHECK(dwg2::settings::Read(tmp_ini, doc));
+        CHECK(dwg2::settings::Integer(doc, "general", "reciprocal_friendship", -1, 0, 1) ==
+              expected);
+      }
+      std::filesystem::remove(tmp_ini, ec);
+    }
+    kb_tap(40);  // Autosave (below Reciprocal Friendship)
+    CHECK(m_autosave && m_autosave_set_calls == 0);
+    CHECK(dwg2::recomp_menu::Snapshot(act).autosave);
+    kb_tap(13);  // true -> false
+    CHECK(!m_autosave && !dwg2::recomp_menu::Snapshot(act).autosave && m_autosave_set_calls == 1);
+    kb_tap(37);  // Left while already Off -> no-op
+    CHECK(!m_autosave && m_autosave_set_calls == 1);
+    kb_tap(39);  // Right -> On
+    CHECK(m_autosave && dwg2::recomp_menu::Snapshot(act).autosave && m_autosave_set_calls == 2);
+    kb_tap(39);  // Right while already On -> no-op
+    CHECK(m_autosave && m_autosave_set_calls == 2);
+    {
+      const auto tmp_ini =
+          std::filesystem::temp_directory_path() / L"dwg2_autosave_settings_test.ini";
+      std::error_code ec;
+      std::filesystem::remove(tmp_ini, ec);
+      {
+        std::ofstream out(tmp_ini, std::ios::binary | std::ios::trunc);
+        out << "[general]\nlanguage = 1\nautosave = 1\n";
+      }
+      for (int expected : {0, 1, 0, 1}) {
+        CHECK(dwg2::settings::Update(tmp_ini, {{"general/autosave", std::to_string(expected)}}));
+        dwg2::settings::Document doc;
+        CHECK(dwg2::settings::Read(tmp_ini, doc));
+        CHECK(dwg2::settings::Integer(doc, "general", "autosave", -1, 0, 1) == expected);
       }
       std::filesystem::remove(tmp_ini, ec);
     }
@@ -1277,6 +1355,8 @@ int main() {
         {520, 100, 560, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kFullscreen},
         {650, 100, 690, 120, dwg2::recomp_menu::kHitToggleOn, dwg2::recomp_menu::kTurbo},
         {700, 100, 740, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kTurbo},
+        {750, 100, 790, 120, dwg2::recomp_menu::kHitToggleOn, dwg2::recomp_menu::kAutosave},
+        {800, 100, 840, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kAutosave},
         {580, 100, 640, 120, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kPause},
     }, dwg2::recomp_menu::View::kMain, 0, 0);
     CHECK(dwg2::recomp_menu::HandleMouseDown(200.0f, 110.0f, act, now));
@@ -1299,7 +1379,7 @@ int main() {
       dwg2::recomp_menu::HandleMouseWheel(-1.0f);
     }
     CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == dwg2::recomp_menu::MaxMainScroll());
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFpsCounter);  // Clamped 2 -> 5
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kReciprocalFriendship);  // Clamped 2 -> 8
     while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kCheckUpdates) kb_tap(40);
     dwg2::recomp_menu::HandleMouseWheel(1.0f);  // Scroll up 1 -> clamps kCheckUpdates to kLanguage
     {
@@ -1311,7 +1391,7 @@ int main() {
       dwg2::recomp_menu::HandleMouseWheel(1.0f);
     }
     CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kButtonPrompts);
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kTurbo);
     CHECK(dwg2::recomp_menu::HandleMouseDown(480.0f, 110.0f, act, now) && m_full);
     CHECK(dwg2::recomp_menu::HandleMouseDown(480.0f, 110.0f, act, now) && m_full);
     CHECK(dwg2::recomp_menu::HandleMouseDown(540.0f, 110.0f, act, now) && !m_full);
@@ -1326,6 +1406,17 @@ int main() {
       CHECK(dwg2::recomp_menu::HandleMouseDown(670.0f, 110.0f, act, now) && m_turbo);
       CHECK(dwg2::recomp_menu::HandleMouseDown(720.0f, 110.0f, act, now) && !m_turbo);
       CHECK(m_turbo_set_calls == calls_before + 3);
+    }
+    {
+      CHECK(m_autosave);
+      const int calls_before = m_autosave_set_calls;
+      CHECK(dwg2::recomp_menu::HandleMouseDown(770.0f, 110.0f, act, now) && m_autosave);
+      CHECK(m_autosave_set_calls == calls_before);  // Already On -> no-op
+      CHECK(dwg2::recomp_menu::HandleMouseDown(820.0f, 110.0f, act, now) && !m_autosave);
+      CHECK(dwg2::recomp_menu::HandleMouseDown(820.0f, 110.0f, act, now) && !m_autosave);
+      CHECK(m_autosave_set_calls == calls_before + 1);  // Second Off -> no-op
+      CHECK(dwg2::recomp_menu::HandleMouseDown(770.0f, 110.0f, act, now) && m_autosave);
+      CHECK(m_autosave_set_calls == calls_before + 2);
     }
     CHECK(dwg2::recomp_menu::HandleMouseDown(600.0f, 110.0f, act, now) && m_paused);
     CHECK(dwg2::recomp_menu::HandleMouseDown(600.0f, 110.0f, act, now) && !m_paused);
@@ -1969,7 +2060,82 @@ int main() {
         std::ofstream iso_out(iso_path, std::ios::binary | std::ios::trunc);
         iso_out.write(reinterpret_cast<const char*>(img.data()), std::streamsize(img.size()));
         CHECK(bool(iso_out));
-        return 0;
+        // Reciprocal Friendship (Todo #49): independent clamping, met-flag visibility, non-playable guard,
+  // probe recovery at cap/floor, BatchWriter mode=0/1, and MissionTracker snapshot/abort rules.
+  {
+    namespace rf = dwg2::reciprocal_friendship;
+    CHECK(rf::ClampAffinity(-50) == 0u && rf::ClampAffinity(1500) == 1000u && rf::ClampAffinity(500) == 500u);
+    CHECK(rf::AffinityTier(199) == 0 && rf::AffinityTier(200) == 1 && rf::AffinityTier(799) == 5 && rf::AffinityTier(800) == 6);
+    CHECK(rf::CanMirrorPair(6, 21, 72));
+    CHECK(!rf::CanMirrorPair(6, 6, 72));   // self
+    CHECK(!rf::CanMirrorPair(6, 59, 72));  // non-playable target-only NPC
+    CHECK(!rf::CanMirrorPair(59, 6, 72));  // non-playable subject
+    CHECK(!rf::CanMirrorPair(6, 39, 30));  // out of active count
+
+    uint16_t ra = 0;
+    uint8_t rf_out = 0;
+    // Forward at cap (1000) with +47 effective delta still gives +47 to reverse + sets met bit (0x08).
+    CHECK(rf::ApplyReverseDelta(500u, 0x30u, 47, ra, rf_out));
+    CHECK(ra == 547u && rf_out == 0x38u);
+    // Negative delta (shootdown -39) mirrors symmetrically and clamps at 0.
+    CHECK(rf::ApplyReverseDelta(500u, 0x30u, -39, ra, rf_out));
+    CHECK(ra == 461u && rf_out == 0x38u);
+    CHECK(rf::ApplyReverseDelta(20u, 0x10u, -39, ra, rf_out));
+    CHECK(ra == 0u && rf_out == 0x18u);
+    CHECK(rf::ApplyReverseDelta(980u, 0x30u, 47, ra, rf_out));
+    CHECK(ra == 1000u && rf_out == 0x38u);
+    CHECK(!rf::ApplyReverseDelta(500u, 0x30u, 0, ra, rf_out));
+    // Promotion-safe Set (mode=1) does not demote an already-higher reverse bond.
+    CHECK(rf::ApplyReverseSet(900u, 0x30u, 800, ra, rf_out));
+    CHECK(ra == 900u && rf_out == 0x38u);
+    CHECK(rf::ApplyReverseSet(500u, 0x30u, 800, ra, rf_out));
+    CHECK(ra == 800u && rf_out == 0x38u);
+
+    uint16_t tmp = 0;
+    CHECK(rf::NeedsProbe(1000u, false, tmp) && tmp == 500u);
+    CHECK(rf::NeedsProbe(0u, false, tmp) && tmp == 500u);
+    CHECK(!rf::NeedsProbe(500u, false, tmp));
+    CHECK(rf::NeedsProbe(998u, true, tmp) && tmp == 900u);
+    CHECK(rf::NeedsProbe(10u, true, tmp) && tmp == 100u);
+    CHECK(!rf::NeedsProbe(500u, true, tmp));
+
+    // MissionTracker: snapshots at mission start (ignores mid-mission toggle), discards on abort/restart.
+    rf::MissionTracker tr{};
+    CHECK(tr.BeginOrResume(6, true, true));
+    // Re-entering with working==saved and no pending deltas does not count as a fresh start.
+    CHECK(!tr.BeginOrResume(6, true, true));
+    tr.Accumulate(21, 27);
+    tr.Accumulate(21, 4);
+    tr.Accumulate(21, 47);
+    // Mid-mission reinforcement while working!=saved keeps snapshot=true even if user toggles Off.
+    CHECK(!tr.BeginOrResume(6, false, false));
+    CHECK(tr.enabled_snapshot);
+    // Abort/new mission (working==saved) resets accumulated deltas and picks up new setting!
+    CHECK(tr.BeginOrResume(6, false, true));
+    CHECK(!tr.enabled_snapshot && tr.pending_delta[21] == 0);
+    // Aborting an enabled=false mission and starting a new mission with the same pilot resets to true.
+    tr.Accumulate(12, 15);
+    CHECK(tr.BeginOrResume(6, true, true));
+    CHECK(tr.enabled_snapshot && tr.pending_delta[12] == 0);
+    // ResetAll() clears an aborted enabled=false mission even if working!=saved on next entry.
+    tr.ResetAll();
+    CHECK(!tr.active);
+    CHECK(tr.BeginOrResume(19, false, true));
+    CHECK(!tr.enabled_snapshot);
+    tr.ResetAll();
+    CHECK(tr.BeginOrResume(19, true, false));
+    CHECK(tr.enabled_snapshot);
+    tr.ResetAll();
+    // Next mission with On: commits accumulated deltas on victory.
+    CHECK(tr.BeginOrResume(19, true, true));
+    tr.Accumulate(12, 47);
+    tr.Accumulate(14, -39);
+    bool win_on = false;
+    auto committed = tr.FinishVictory(win_on);
+    CHECK(win_on && !tr.active && tr.has_last_mission && tr.last_mission_enabled);
+    CHECK(committed[12] == 47 && committed[14] == -39);
+  }
+  return 0;
       };
 
       const auto iso_root = root / "iso_lookup";
@@ -2237,6 +2403,8 @@ int main() {
                  s.pause, s.resume, s.quit_game, s.fullscreen, s.off, s.on, s.resolution,
                  s.applying_res, s.fov_default, s.fov_prefix, s.fov_mark_default, s.fov_mark_rec,
                  s.frame_rate, s.uncapped, s.fps_note, s.fps_counter, s.vsync, s.turbo_mode,
+                 s.reciprocal_friendship, s.on_recommended, s.reciprocal_note,
+                 s.autosave, s.autosave_note,
                  s.button_prompts, s.prompt_auto, s.prompt_keyboard, s.configure_controls,
                  s.voice_language_label, s.fmv_language_label, s.voice_english, s.voice_japanese,
                  s.language_label, s.version_prefix, s.unknown, s.made_by, s.check_updates,
@@ -2253,7 +2421,7 @@ int main() {
                  s.toast_voice_saved_no_launcher, s.toast_update_launcher, s.toast_update_err,
                  s.toast_update_checking, s.toast_res_pending, s.toast_save_fullscreen_err,
                  s.toast_save_fov_err, s.toast_save_fps_err, s.toast_save_fps_counter_err,
-                 s.toast_save_vsync_err, s.toast_save_turbo_err, s.toast_save_prompts_err,
+                 s.toast_save_vsync_err, s.toast_save_turbo_err, s.toast_save_reciprocal_err, s.toast_save_autosave_err, s.toast_save_prompts_err,
                  s.toast_save_language_err, s.toast_save_voice_err, s.toast_save_fmv_err,
                  s.toast_jp_voices_missing, s.toast_en_voices_missing, s.toast_fmv_jp_iso_missing,
                  s.toast_fmv_usa_iso_missing, s.toast_fmv_extract_ok, s.toast_fmv_extract_err,
@@ -2429,6 +2597,81 @@ int main() {
       }
 #endif
     }
+  }
+  // Reciprocal Friendship (Todo #49): independent clamping, met-flag visibility, non-playable guard,
+  // probe recovery at cap/floor, BatchWriter mode=0/1, and MissionTracker snapshot/abort rules.
+  {
+    namespace rf = dwg2::reciprocal_friendship;
+    CHECK(rf::ClampAffinity(-50) == 0u && rf::ClampAffinity(1500) == 1000u && rf::ClampAffinity(500) == 500u);
+    CHECK(rf::AffinityTier(199) == 0 && rf::AffinityTier(200) == 1 && rf::AffinityTier(799) == 5 && rf::AffinityTier(800) == 6);
+    CHECK(rf::CanMirrorPair(6, 21, 72));
+    CHECK(!rf::CanMirrorPair(6, 6, 72));   // self
+    CHECK(!rf::CanMirrorPair(6, 59, 72));  // non-playable target-only NPC
+    CHECK(!rf::CanMirrorPair(59, 6, 72));  // non-playable subject
+    CHECK(!rf::CanMirrorPair(6, 39, 30));  // out of active count
+
+    uint16_t ra = 0;
+    uint8_t rf_out = 0;
+    // Forward at cap (1000) with +47 effective delta still gives +47 to reverse + sets met bit (0x08).
+    CHECK(rf::ApplyReverseDelta(500u, 0x30u, 47, ra, rf_out));
+    CHECK(ra == 547u && rf_out == 0x38u);
+    // Negative delta (shootdown -39) mirrors symmetrically and clamps at 0.
+    CHECK(rf::ApplyReverseDelta(500u, 0x30u, -39, ra, rf_out));
+    CHECK(ra == 461u && rf_out == 0x38u);
+    CHECK(rf::ApplyReverseDelta(20u, 0x10u, -39, ra, rf_out));
+    CHECK(ra == 0u && rf_out == 0x18u);
+    CHECK(rf::ApplyReverseDelta(980u, 0x30u, 47, ra, rf_out));
+    CHECK(ra == 1000u && rf_out == 0x38u);
+    CHECK(!rf::ApplyReverseDelta(500u, 0x30u, 0, ra, rf_out));
+    // Promotion-safe Set (mode=1) does not demote an already-higher reverse bond.
+    CHECK(rf::ApplyReverseSet(900u, 0x30u, 800, ra, rf_out));
+    CHECK(ra == 900u && rf_out == 0x38u);
+    CHECK(rf::ApplyReverseSet(500u, 0x30u, 800, ra, rf_out));
+    CHECK(ra == 800u && rf_out == 0x38u);
+
+    uint16_t tmp = 0;
+    CHECK(rf::NeedsProbe(1000u, false, tmp) && tmp == 500u);
+    CHECK(rf::NeedsProbe(0u, false, tmp) && tmp == 500u);
+    CHECK(!rf::NeedsProbe(500u, false, tmp));
+    CHECK(rf::NeedsProbe(998u, true, tmp) && tmp == 900u);
+    CHECK(rf::NeedsProbe(10u, true, tmp) && tmp == 100u);
+    CHECK(!rf::NeedsProbe(500u, true, tmp));
+
+    // MissionTracker: snapshots at mission start (ignores mid-mission toggle), discards on abort/restart.
+    rf::MissionTracker tr{};
+    CHECK(tr.BeginOrResume(6, true, true));
+    // Re-entering with working==saved and no pending deltas does not count as a fresh start.
+    CHECK(!tr.BeginOrResume(6, true, true));
+    tr.Accumulate(21, 27);
+    tr.Accumulate(21, 4);
+    tr.Accumulate(21, 47);
+    // Mid-mission reinforcement while working!=saved keeps snapshot=true even if user toggles Off.
+    CHECK(!tr.BeginOrResume(6, false, false));
+    CHECK(tr.enabled_snapshot);
+    // Abort/new mission (working==saved) resets accumulated deltas and picks up new setting!
+    CHECK(tr.BeginOrResume(6, false, true));
+    CHECK(!tr.enabled_snapshot && tr.pending_delta[21] == 0);
+    // Aborting an enabled=false mission and starting a new mission with the same pilot resets to true.
+    tr.Accumulate(12, 15);
+    CHECK(tr.BeginOrResume(6, true, true));
+    CHECK(tr.enabled_snapshot && tr.pending_delta[12] == 0);
+    // ResetAll() clears an aborted enabled=false mission even if working!=saved on next entry.
+    tr.ResetAll();
+    CHECK(!tr.active);
+    CHECK(tr.BeginOrResume(19, false, true));
+    CHECK(!tr.enabled_snapshot);
+    tr.ResetAll();
+    CHECK(tr.BeginOrResume(19, true, false));
+    CHECK(tr.enabled_snapshot);
+    tr.ResetAll();
+    // Next mission with On: commits accumulated deltas on victory.
+    CHECK(tr.BeginOrResume(19, true, true));
+    tr.Accumulate(12, 47);
+    tr.Accumulate(14, -39);
+    bool win_on = false;
+    auto committed = tr.FinishVictory(win_on);
+    CHECK(win_on && !tr.active && tr.has_last_mission && tr.last_mission_enabled);
+    CHECK(committed[12] == 47 && committed[14] == -39);
   }
   return 0;
 }

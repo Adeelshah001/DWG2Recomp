@@ -413,9 +413,9 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   auto row_group = [](int r) {
     if (r == 0) return 0;
     if (r <= 3) return 1;
-    if (r <= 7) return 2;
-    if (r <= 9) return 3;
-    return r <= 12 ? 4 : 5;
+    if (r <= 9) return 2;
+    if (r <= 11) return 3;
+    return r <= 14 ? 4 : 5;
   };
   int last_group = -1;
   for (int r = start_row; r <= last_row; ++r) {
@@ -488,6 +488,28 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
         toggle(kTurbo, t.turbo_mode, snap.turbo, gap);
         break;
       case 8: {
+        const Box box = row(kReciprocalFriendship, 38.0f, 4.0f);
+        const Box options{right - 252, box.y0 + 5, right - 6, box.y1 - 5};
+        label({content + 12, box.y0 + 4, options.x0 - 10, box.y1 - 4}, t.reciprocal_friendship);
+        chip({options.x0, options.y0, options.x0 + 74, options.y1}, t.off, kHitToggleOff,
+             kReciprocalFriendship, !snap.reciprocal_friendship);
+        chip({options.x0 + 80, options.y0, options.x1, options.y1}, t.on_recommended, kHitToggleOn,
+             kReciprocalFriendship, snap.reciprocal_friendship);
+        const auto note = next_row(24.0f, gap);
+        label(note.Inset(12, 0), t.reciprocal_note, 0.70f, muted);
+        break;
+      }
+      case 9: {
+        const Box box = row(kAutosave, 38.0f, 4.0f);
+        const Box options{right - 160, box.y0 + 5, right - 6, box.y1 - 5};
+        label({content + 12, box.y0 + 4, options.x0 - 10, box.y1 - 4}, t.autosave);
+        chip(options.Column(0, 2, 6), t.off, kHitToggleOff, kAutosave, !snap.autosave);
+        chip(options.Column(1, 2, 6), t.on, kHitToggleOn, kAutosave, snap.autosave);
+        const auto note = next_row(24.0f, gap);
+        label(note.Inset(12, 0), t.autosave_note, 0.70f, muted);
+        break;
+      }
+      case 10: {
         const std::string prompt_text =
             snap.prompt_choice == 0
                 ? (std::string(t.prompt_auto) + " (" +
@@ -496,7 +518,7 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
         cycle_row(kButtonPrompts, t.button_prompts, prompt_text, kHitPromptChoice, gap);
         break;
       }
-      case 9: {
+      case 11: {
         const Box config = row(kConfigureControls, h, gap);
         label({content + 12, config.y0 + 4, config.x1 - 42, config.y1 - 4},
               t.configure_controls);
@@ -504,21 +526,21 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
               Align::kCenter);
         break;
       }
-      case 10:
+      case 12:
         cycle_row(kVoiceLanguage, t.voice_language_label,
                   l10n::VoiceLanguageName(snap.language, snap.pending_voice_language),
                   kHitVoiceChoice, gap, true);
         break;
-      case 11:
+      case 13:
         cycle_row(kFmvLanguage, t.fmv_language_label,
                   l10n::VoiceLanguageName(snap.language, snap.pending_fmv_language),
                   kHitFmvChoice, gap, true);
         break;
-      case 12:
+      case 14:
         cycle_row(kLanguage, t.language_label, LanguageNativeName(snap.pending_language),
                   kHitLanguageChoice, gap, true);
         break;
-      case 13: {
+      case 15: {
         const Box about = next_row(h, gap);
         const Box updates{right - 232, about.y0 + 6, right, about.y1 - 6};
         label({content + 12, about.y0 + 4, updates.x0 - 12, about.y0 + 28},

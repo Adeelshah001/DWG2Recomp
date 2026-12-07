@@ -41,6 +41,8 @@ inline const std::filesystem::path& SettingsPath() {
 #ifndef DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY
 inline std::atomic<HWND> graphics_window{nullptr};
 inline std::atomic<int> graphics_scale{1},graphics_fullscreen{0},graphics_pending{0};
+inline std::atomic<bool> reciprocal_friendship{false};
+inline std::atomic<bool> autosave{true};
 extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==0)return graphics_scale.load();
   if(key==1)return dwg2::camera::percent.load();
@@ -58,6 +60,8 @@ extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==13)return dwg2::voice::BaseRegion();
   if(key==14)return dwg2::voice::JpGameAvailable()?1:0;
   if(key==15)return dwg2::voice::EnGameAvailable()?1:0;
+  if(key==16)return reciprocal_friendship.load()?1:0;
+  if(key==17)return autosave.load()?1:0;
   return -1;
 }
 constexpr UINT kScale1 = 41011, kScale3 = 41013;
@@ -192,6 +196,30 @@ inline bool ApplyTurbo(HWND hwnd,rex::ui::WindowSDL* owner,bool enabled,bool sho
   }
   REXLOG_WARN("DWG2 turbo save failed (requested={})", enabled);
   if(show_error)MessageBoxW(hwnd,L"The Turbo Mode setting could not be saved. The previous value is retained.",L"Turbo Mode",MB_ICONERROR);
+  Sync(owner);
+  return false;
+}
+inline bool ApplyReciprocalFriendship(HWND hwnd,rex::ui::WindowSDL* owner,bool enabled,bool show_error=true) {
+  if(dwg2::settings::Set("general","reciprocal_friendship",int(enabled))) {
+    reciprocal_friendship.store(enabled);
+    Sync(owner);
+    REXLOG_INFO("DWG2 reciprocal friendship set: {}",enabled);
+    return true;
+  }
+  REXLOG_WARN("DWG2 reciprocal friendship save failed (requested={})", enabled);
+  if(show_error)MessageBoxW(hwnd,L"The Reciprocal Friendship setting could not be saved. The previous value is retained.",L"Reciprocal Friendship",MB_ICONERROR);
+  Sync(owner);
+  return false;
+}
+inline bool ApplyAutosave(HWND hwnd,rex::ui::WindowSDL* owner,bool enabled,bool show_error=true) {
+  if(dwg2::settings::Set("general","autosave",int(enabled))) {
+    autosave.store(enabled);
+    Sync(owner);
+    REXLOG_INFO("DWG2 autosave set: {}",enabled);
+    return true;
+  }
+  REXLOG_WARN("DWG2 autosave save failed (requested={})", enabled);
+  if(show_error)MessageBoxW(hwnd,L"The Autosave setting could not be saved. The previous value is retained.",L"Autosave",MB_ICONERROR);
   Sync(owner);
   return false;
 }
@@ -404,6 +432,8 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.set_fps_counter=[hwnd,s,t](bool on){return ApplyFpsCounter(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_fps_counter_err);};
   act.set_vsync=[hwnd,t](bool on){return ApplyVsync(hwnd,on,false)?std::string{}:std::string(t.toast_save_vsync_err);};
   act.set_turbo=[hwnd,s,t](bool on){return ApplyTurbo(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_turbo_err);};
+  act.set_reciprocal_friendship=[hwnd,s,t](bool on){return ApplyReciprocalFriendship(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_reciprocal_err);};
+  act.set_autosave=[hwnd,s,t](bool on){return ApplyAutosave(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_autosave_err);};
   act.set_prompts=[hwnd,s,t](int c){return ApplyPrompts(hwnd,s->owner,c,dwg2::prompts::hud_correction.load(),false)?std::string{}:std::string(t.toast_save_prompts_err);};
   act.apply_voice_language=[hwnd](int new_voice){return ApplyVoiceAndRestart(hwnd,new_voice);};
   act.set_fmv_language=[](int new_fmv){return ApplyFmvLive(new_fmv);};
@@ -420,6 +450,8 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.fps_counter=[]{return dwg2::video::fps_counter.load();};
   act.vsync=[]{return dwg2::video::vsync.load();};
   act.turbo=[]{return dwg2::video::turbo.load();};
+  act.reciprocal_friendship=[]{return reciprocal_friendship.load();};
+  act.autosave=[]{return autosave.load();};
   act.prompt_choice=[]{return dwg2::prompts::choice.load();};
   act.prompt_style=[]{return dwg2::prompts::Effective();};
   act.base_region=[]{return dwg2::voice::BaseRegion();};
@@ -669,6 +701,8 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
   REXCVAR_GET(dwg2_host_vsync)=dwg2::video::vsync.load();
   dwg2::video::fps_counter.store(dwg2::settings::Integer(preferences,"video","fps_counter",0,0,1)!=0);
   dwg2::video::turbo.store(dwg2::settings::Integer(preferences,"video","turbo",0,0,1)!=0);
+  reciprocal_friendship.store(dwg2::settings::Integer(preferences,"general","reciprocal_friendship",0,0,1)!=0);
+  autosave.store(dwg2::settings::Integer(preferences,"general","autosave",1,0,1)!=0);
   {const int fallback_fps=dwg2::video::NormalizeFps(REXCVAR_GET(dwg2_present_fps));
    const int fps_val=dwg2::video::NormalizeFps(dwg2::settings::Integer(preferences,"video","presentation_fps",fallback_fps,0,240));
    dwg2::video::present_fps.store(fps_val);
@@ -700,7 +734,7 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
   Sync(owner);
   {int scale=dwg2::settings::Integer(preferences,"graphics","resolution_scale",1,1,3);if(scale<1||scale>3)scale=1;graphics_scale.store(scale);}
   if(!dwg2::input::Load())MessageBoxW(hwnd,L"settings.ini could not be read. Default mappings are active; the file is preserved until you save new mappings.",L"Controls",MB_ICONWARNING);
-  REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
+  REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} reciprocal_friendship={} autosave={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),reciprocal_friendship.load(),autosave.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
 }
 #endif
 }  // namespace dwg2::controls

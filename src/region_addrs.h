@@ -83,6 +83,27 @@
 #define DWG2_SUB_BATTLE_DRAW sub_8211D8D0
 #define DWG2_IMP_BATTLE_DRAW __imp__sub_8211D8D0
 
+#define DWG2_SUB_AFF_POS_A sub_8216A1E0
+#define DWG2_IMP_AFF_POS_A __imp__sub_8216A1E0
+#define DWG2_SUB_AFF_POS_B sub_8216A3C8
+#define DWG2_IMP_AFF_POS_B __imp__sub_8216A3C8
+#define DWG2_SUB_AFF_NEG sub_8216A5A8
+#define DWG2_IMP_AFF_NEG __imp__sub_8216A5A8
+#define DWG2_SUB_AFF_EOM sub_8216A758
+#define DWG2_IMP_AFF_EOM __imp__sub_8216A758
+#define DWG2_SUB_AFF_DRIFT sub_8216A8D0
+#define DWG2_IMP_AFF_DRIFT __imp__sub_8216A8D0
+#define DWG2_SUB_AFF_BATCH sub_82274FE8
+#define DWG2_IMP_AFF_BATCH __imp__sub_82274FE8
+#define DWG2_SUB_AFF_SCRIPT_ONE sub_8218EBA0
+#define DWG2_IMP_AFF_SCRIPT_ONE __imp__sub_8218EBA0
+#define DWG2_SUB_AFF_SCRIPT_ALL sub_8218FF88
+#define DWG2_IMP_AFF_SCRIPT_ALL __imp__sub_8218FF88
+#define DWG2_SUB_AFF_SCRIPT_PLAYABLE sub_821902B8
+#define DWG2_IMP_AFF_SCRIPT_PLAYABLE __imp__sub_821902B8
+#define DWG2_SUB_AFF_ACTIVE sub_821DB258
+#define DWG2_IMP_AFF_ACTIVE __imp__sub_821DB258
+
 namespace dwg2::addrs {
 inline constexpr uint32_t kAddrPcStorageText = 0x820FE570u;
 inline constexpr uint32_t kAddrTitleDraw = 0x82134AF8u;
@@ -118,6 +139,17 @@ inline constexpr uint32_t kAddrParticleFree = 0x8215F6C0u;
 inline constexpr uint32_t kAddrParticleRing = 0x823137E8u;
 inline constexpr uint32_t kAddrBattleTick = 0x8211C390u;
 inline constexpr uint32_t kAddrBattleDraw = 0x8211D8D0u;
+
+inline constexpr uint32_t kAddrAffPosA = 0x8216A1E0u;
+inline constexpr uint32_t kAddrAffPosB = 0x8216A3C8u;
+inline constexpr uint32_t kAddrAffNeg = 0x8216A5A8u;
+inline constexpr uint32_t kAddrAffEom = 0x8216A758u;
+inline constexpr uint32_t kAddrAffDrift = 0x8216A8D0u;
+inline constexpr uint32_t kAddrAffBatch = 0x82274FE8u;
+inline constexpr uint32_t kAddrAffScriptOne = 0x8218EBA0u;
+inline constexpr uint32_t kAddrAffScriptAll = 0x8218FF88u;
+inline constexpr uint32_t kAddrAffScriptPlayable = 0x821902B8u;
+inline constexpr uint32_t kAddrAffActive = 0x821DB258u;
 
 inline constexpr uint32_t kFovTrigCaller0 = 0x820F3CA4u;
 inline constexpr uint32_t kFovTrigCaller1 = 0x82228B70u;
@@ -177,6 +209,10 @@ inline constexpr uint32_t kTitleFontQueued1 = 0x826D0CE1u;
 inline constexpr uint32_t kTitleFontQueued2 = 0x826D0CEAu;
 inline constexpr uint32_t kTitleFontQueued3 = 0x826D0CEBu;
 inline constexpr uint32_t kTitleGraphicsDevice = 0x826AE640u;
+inline constexpr uint32_t kPilotRecords = 0x826E7360u;
+inline constexpr uint32_t kActivePilotCount = 0x826AE510u;
+inline constexpr uint32_t kActiveWorkingStruct = 0x82713A38u;
+inline constexpr uint32_t kActivePilotIndexStruct = 0x827139D8u;
 }  // namespace dwg2::addrs
 
 #elif defined(DWG2_REGION_EU)
@@ -263,6 +299,27 @@ inline constexpr uint32_t kTitleGraphicsDevice = 0x826AE640u;
 #define DWG2_SUB_BATTLE_DRAW sub_82152368
 #define DWG2_IMP_BATTLE_DRAW __imp__sub_82152368
 
+#define DWG2_SUB_AFF_POS_A sub_821ABEB8
+#define DWG2_IMP_AFF_POS_A __imp__sub_821ABEB8
+#define DWG2_SUB_AFF_POS_B sub_821AC098
+#define DWG2_IMP_AFF_POS_B __imp__sub_821AC098
+#define DWG2_SUB_AFF_NEG sub_821AC258
+#define DWG2_IMP_AFF_NEG __imp__sub_821AC258
+#define DWG2_SUB_AFF_EOM sub_821AC3F0
+#define DWG2_IMP_AFF_EOM __imp__sub_821AC3F0
+#define DWG2_SUB_AFF_DRIFT sub_821AC568
+#define DWG2_IMP_AFF_DRIFT __imp__sub_821AC568
+#define DWG2_SUB_AFF_BATCH sub_82286228
+#define DWG2_IMP_AFF_BATCH __imp__sub_82286228
+#define DWG2_SUB_AFF_SCRIPT_ONE sub_821CFB20
+#define DWG2_IMP_AFF_SCRIPT_ONE __imp__sub_821CFB20
+#define DWG2_SUB_AFF_SCRIPT_ALL sub_821D0610
+#define DWG2_IMP_AFF_SCRIPT_ALL __imp__sub_821D0610
+#define DWG2_SUB_AFF_SCRIPT_PLAYABLE sub_821D0828
+#define DWG2_IMP_AFF_SCRIPT_PLAYABLE __imp__sub_821D0828
+#define DWG2_SUB_AFF_ACTIVE sub_821E4018
+#define DWG2_IMP_AFF_ACTIVE __imp__sub_821E4018
+
 namespace dwg2::addrs {
 inline constexpr uint32_t kAddrRequiredPchFn = 0x823EDBE8u;
 inline constexpr uint32_t kAddrPcStorageText = 0x82133F00u;
@@ -299,6 +356,17 @@ inline constexpr uint32_t kAddrParticleFree = 0x821A0450u;
 inline constexpr uint32_t kAddrParticleRing = 0x823FAA88u;
 inline constexpr uint32_t kAddrBattleTick = 0x82152518u;
 inline constexpr uint32_t kAddrBattleDraw = 0x82152368u;
+
+inline constexpr uint32_t kAddrAffPosA = 0x821ABEB8u;
+inline constexpr uint32_t kAddrAffPosB = 0x821AC098u;
+inline constexpr uint32_t kAddrAffNeg = 0x821AC258u;
+inline constexpr uint32_t kAddrAffEom = 0x821AC3F0u;
+inline constexpr uint32_t kAddrAffDrift = 0x821AC568u;
+inline constexpr uint32_t kAddrAffBatch = 0x82286228u;
+inline constexpr uint32_t kAddrAffScriptOne = 0x821CFB20u;
+inline constexpr uint32_t kAddrAffScriptAll = 0x821D0610u;
+inline constexpr uint32_t kAddrAffScriptPlayable = 0x821D0828u;
+inline constexpr uint32_t kAddrAffActive = 0x821E4018u;
 
 inline constexpr uint32_t kFovTrigCaller0 = 0x8240F270u;
 inline constexpr uint32_t kFovTrigCaller1 = 0x8240FAA0u;
@@ -422,6 +490,27 @@ inline constexpr uint32_t kResultsSaveVtable = 0x82035ED8u;
 #define DWG2_SUB_BATTLE_DRAW sub_821524C0
 #define DWG2_IMP_BATTLE_DRAW __imp__sub_821524C0
 
+#define DWG2_SUB_AFF_POS_A sub_821ABF98
+#define DWG2_IMP_AFF_POS_A __imp__sub_821ABF98
+#define DWG2_SUB_AFF_POS_B sub_821AC178
+#define DWG2_IMP_AFF_POS_B __imp__sub_821AC178
+#define DWG2_SUB_AFF_NEG sub_821AC338
+#define DWG2_IMP_AFF_NEG __imp__sub_821AC338
+#define DWG2_SUB_AFF_EOM sub_821AC4D0
+#define DWG2_IMP_AFF_EOM __imp__sub_821AC4D0
+#define DWG2_SUB_AFF_DRIFT sub_821AC648
+#define DWG2_IMP_AFF_DRIFT __imp__sub_821AC648
+#define DWG2_SUB_AFF_BATCH sub_822862C8
+#define DWG2_IMP_AFF_BATCH __imp__sub_822862C8
+#define DWG2_SUB_AFF_SCRIPT_ONE sub_821CFD78
+#define DWG2_IMP_AFF_SCRIPT_ONE __imp__sub_821CFD78
+#define DWG2_SUB_AFF_SCRIPT_ALL sub_821D0868
+#define DWG2_IMP_AFF_SCRIPT_ALL __imp__sub_821D0868
+#define DWG2_SUB_AFF_SCRIPT_PLAYABLE sub_821D0A80
+#define DWG2_IMP_AFF_SCRIPT_PLAYABLE __imp__sub_821D0A80
+#define DWG2_SUB_AFF_ACTIVE sub_821E4220
+#define DWG2_IMP_AFF_ACTIVE __imp__sub_821E4220
+
 namespace dwg2::addrs {
 inline constexpr uint32_t kAddrRequiredPchFn = 0x823EDD90u;
 inline constexpr uint32_t kAddrPcStorageText = 0x82133FC0u;
@@ -458,6 +547,17 @@ inline constexpr uint32_t kAddrParticleFree = 0x821A0578u;
 inline constexpr uint32_t kAddrParticleRing = 0x823FAC30u;
 inline constexpr uint32_t kAddrBattleTick = 0x82152670u;
 inline constexpr uint32_t kAddrBattleDraw = 0x821524C0u;
+
+inline constexpr uint32_t kAddrAffPosA = 0x821ABF98u;
+inline constexpr uint32_t kAddrAffPosB = 0x821AC178u;
+inline constexpr uint32_t kAddrAffNeg = 0x821AC338u;
+inline constexpr uint32_t kAddrAffEom = 0x821AC4D0u;
+inline constexpr uint32_t kAddrAffDrift = 0x821AC648u;
+inline constexpr uint32_t kAddrAffBatch = 0x822862C8u;
+inline constexpr uint32_t kAddrAffScriptOne = 0x821CFD78u;
+inline constexpr uint32_t kAddrAffScriptAll = 0x821D0868u;
+inline constexpr uint32_t kAddrAffScriptPlayable = 0x821D0A80u;
+inline constexpr uint32_t kAddrAffActive = 0x821E4220u;
 
 inline constexpr uint32_t kFovTrigCaller0 = 0x8240F378u;
 inline constexpr uint32_t kFovTrigCaller1 = 0x8240FBA8u;
@@ -527,5 +627,9 @@ inline constexpr uint32_t kTitleFontQueued1 = 0x826F56C9u;
 inline constexpr uint32_t kTitleFontQueued2 = 0x826F56D2u;
 inline constexpr uint32_t kTitleFontQueued3 = 0x826F56D3u;
 inline constexpr uint32_t kTitleGraphicsDevice = 0x8295F510u;
+inline constexpr uint32_t kPilotRecords = 0x8270E5E8u;
+inline constexpr uint32_t kActivePilotCount = 0x826FA2A4u;
+inline constexpr uint32_t kActiveWorkingStruct = 0x8273ACC0u;
+inline constexpr uint32_t kActivePilotIndexStruct = 0x8273AC60u;
 }  // namespace dwg2::addrs
 #endif

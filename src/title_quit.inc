@@ -33,6 +33,7 @@ static bool Dwg2TitleRequestClose() {
  return PostMessageW(hwnd,WM_CLOSE,0,0)!=0;
 }
 extern "C" void DWG2_SUB_TITLE_UPDATE(PPCContext& ctx,uint8_t* base) {
+ Dwg2ResetAffinityTracker();
  const uint32_t owner=ctx.r3.u32;
  const auto action=dwg2_title_quit.Update(owner,Dwg2TitleReady(owner,base),Dwg2TitleFocused(),
   REX_LOAD_U32(dwg2::addrs::kTitlePad0),REX_LOAD_U32(dwg2::addrs::kTitlePad1),REX_LOAD_U32(dwg2::addrs::kTitlePad2),REX_LOAD_U32(dwg2::addrs::kTitlePad3));

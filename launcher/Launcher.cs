@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal static class Launcher {
-    internal const string Version = "0.9.2";
+    internal const string Version = "0.9.5";
     internal const string XexHash = "0be3f2e797a31df5d2a231635e4dc5520da36d4b9dbc7b995cf1bd3b0fedb86b";
     internal const string EuXexHash = "2c13d410a2cf2437c0bd58c60ab7074339f88dedb7f5de0f1dbeb1004152963e";
     internal const string JpXexHash = "80bc641d1eb4735d0b2bbe286585a9adb3a70ceb24982917622c9cf0d2c47d68";

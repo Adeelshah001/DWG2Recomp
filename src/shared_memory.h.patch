@@ -1,0 +1,10 @@
+--- a/include/rex/graphics/shared_memory.h
++++ b/include/rex/graphics/shared_memory.h
+@@ -94,6 +94,7 @@
+   // the pages they touch, the CPU data is properly loaded to the unmodified
+   // regions in those pages.
+   void RangeWrittenByGpu(uint32_t start, uint32_t length);
++  bool IsPageGpuWritten(uint32_t physical_address);
+ 
+  protected:
+   SharedMemory(memory::Memory& memory);

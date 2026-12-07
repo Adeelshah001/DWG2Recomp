@@ -211,6 +211,7 @@ extern "C" void DWG2_SUB_CTRL_NINE_WAY(PPCContext&,uint8_t*);
 #include "save_write_guard.inc"
 #include "pc_storage_text.inc"
 #include "startup_notice.inc"
+static void Dwg2ResetAffinityTracker();
 #include "title_quit.inc"
 #include "startup_load.h"
 #include "startup_notice_policy.h"
@@ -232,10 +233,18 @@ inline constexpr uint32_t kSaveCtrlReadyOff=1808u,kSaveCtrlHoldOff=1824u,kResult
 static std::atomic<bool> dwg2_startup_load_attempted{false};
 static std::atomic<bool> dwg2_startup_storage_window{true};
 static bool Dwg2StartupStorageWindow(){return dwg2_startup_storage_window.load()&&!dwg2_startup_load_attempted.load();}
+static bool Dwg2AutosaveEnabled() {
+  using QueryFn = int (*)(int);
+  static QueryFn fn = []() -> QueryFn {
+    HMODULE mod = GetModuleHandleW(L"rexruntime.dll");
+    return mod ? reinterpret_cast<QueryFn>(GetProcAddress(mod, "Dwg2GraphicsValue")) : nullptr;
+  }();
+  return fn ? (fn(17) != 0) : true;
+}
 extern "C" void DWG2_SUB_RESULTS_SAVE_PROMPT(PPCContext& ctx,uint8_t* base) {
   const uint32_t object=ctx.r3.u32;
   if(object&&dwg2::saving::CanStartResultsSave(REX_LOAD_U32(object),REX_LOAD_U32(object+8),
-                                              REX_LOAD_U32(object+64))) {
+                                              REX_LOAD_U32(object+64),Dwg2AutosaveEnabled())) {
     // Use the Results dialog's original Yes destination. Retry prompts stay native.
     REX_STORE_U32(object+kResultsSaveSelOff,0);
     REX_STORE_U32(object+8,4);
@@ -270,6 +279,7 @@ extern "C" void DWG2_SUB_SAVE_LOAD_CTRL(PPCContext& ctx,uint8_t* base) {
     REXLOG_INFO("DWG2 startup: loading slot 01 through original load operation");
   };
   auto begin_save=[&] {
+    if(!Dwg2AutosaveEnabled())return;
     dwg2::saving::Snapshot s;s.caller=caller;
     if(!dwg2::saving::IsAutomaticSaveCaller(caller))return;
     s.mode=REX_LOAD_U32(object+kSaveCtrlModeOff);s.state=REX_LOAD_U32(object+kSaveCtrlStateOff);s.ready=REX_LOAD_U32(object+kSaveCtrlReadyOff);
@@ -278,7 +288,7 @@ extern "C" void DWG2_SUB_SAVE_LOAD_CTRL(PPCContext& ctx,uint8_t* base) {
     if(!s.buffer||uint64_t(s.buffer)+0x00334000>0x100000000ULL)return;
     s.magic=REX_LOAD_U32(s.buffer);s.count=REX_LOAD_U32(s.buffer+4);s.stride=REX_LOAD_U32(s.buffer+8);
     s.occupied=REX_LOAD_U32(s.buffer+12);s.data_offset=REX_LOAD_U32(s.buffer+36);
-    if(!dwg2::saving::CanSaveFirstSlot(s))return;
+    if(!dwg2::saving::CanSaveFirstSlot(s,true))return;
     // Same state/message as accepting an overwrite of slot01. The original
     // state7 save operation, completion polling and error presentation run.
     // No write, serializer result, success flag or I/O wait is fabricated.
@@ -293,6 +303,7 @@ extern "C" void DWG2_SUB_SAVE_LOAD_CTRL(PPCContext& ctx,uint8_t* base) {
   const bool saving_mission_slot=mission_caller&&object&&mission_save_object==object&&
       REX_LOAD_U32(object+kSaveCtrlModeOff)==0&&REX_LOAD_U32(object+kSaveCtrlStateOff)==7&&REX_LOAD_U32(object+kSaveCtrlSlotOff)==0;
   if(!saving_mission_slot&&(mission_caller||mission_save_object==object))mission_save_object=0;
+  if(object&&REX_LOAD_U32(object+kSaveCtrlModeOff)==2)Dwg2ResetAffinityTracker();
   DWG2_IMP_SAVE_LOAD_CTRL(ctx,base);
   if(saving_mission_slot) {
     const uint32_t state=REX_LOAD_U32(object+kSaveCtrlStateOff);
@@ -368,6 +379,8 @@ extern "C" void DWG2_SUB_BOOT_LANG(PPCContext& ctx, uint8_t* base) {
 namespace dwg2::hooks {
 void RegisterTimingFpsHooks(rex::runtime::FunctionDispatcher*);
 }
+#include "affinity_hooks.inc"
+static void Dwg2ResetAffinityTracker() { dwg2::affinity_hooks::ResetTracker(); }
 
 class Dwg2App : public rex::ReXApp {
  public:
@@ -408,6 +421,18 @@ class Dwg2App : public rex::ReXApp {
       throw std::runtime_error("DWG2 language boot hook does not match this game build");
 #endif
     dwg2::hooks::RegisterTimingFpsHooks(dispatcher);
+    if (dispatcher->GetFunction(dwg2::addrs::kAddrAffPosA) != &DWG2_SUB_AFF_POS_A ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffPosB) != &DWG2_SUB_AFF_POS_B ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffNeg) != &DWG2_SUB_AFF_NEG ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffEom) != &DWG2_SUB_AFF_EOM ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffDrift) != &DWG2_SUB_AFF_DRIFT ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffBatch) != &DWG2_SUB_AFF_BATCH ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffScriptOne) != &DWG2_SUB_AFF_SCRIPT_ONE ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffScriptAll) != &DWG2_SUB_AFF_SCRIPT_ALL ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffScriptPlayable) != &DWG2_SUB_AFF_SCRIPT_PLAYABLE ||
+        dispatcher->GetFunction(dwg2::addrs::kAddrAffActive) != &DWG2_SUB_AFF_ACTIVE) {
+      throw std::runtime_error("DWG2 affinity trace hooks do not match this game build");
+    }
   }
 };
 REX_DEFINE_APP(dwg2, Dwg2App::Create)

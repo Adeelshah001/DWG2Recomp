@@ -1,0 +1,62 @@
+--- a/src/graphics/shared_memory.cpp
++++ b/src/graphics/shared_memory.cpp
+@@ -270,6 +270,19 @@
+   // Mark the range as valid (so pages are not reuploaded until modified by the
+   // CPU) and watch it so the CPU can reuse it and this will be caught.
+   MakeRangeValid(start, length, true);
++}
++
++bool SharedMemory::IsPageGpuWritten(uint32_t physical_address) {
++  if (physical_address >= kBufferSize) {
++    return false;
++  }
++  auto global_lock = global_critical_region_.Acquire();
++  uint32_t page = physical_address >> page_size_log2_;
++  uint32_t block = page >> 6;
++  if (block >= system_page_flags_valid_and_gpu_written_.size()) {
++    return false;
++  }
++  return (system_page_flags_valid_and_gpu_written_[block] & (uint64_t(1) << (page & 63))) != 0;
+ }
+ 
+ bool SharedMemory::AllocateSparseHostGpuMemoryRange(uint32_t offset_allocations,
+@@ -469,6 +482,39 @@
+ }
+ 
+ bool SharedMemory::RequestRange(uint32_t start, uint32_t length) {
++  if (!length) {
++    return true;
++  }
++  if (start > kBufferSize || (kBufferSize - start) < length) {
++    return false;
++  }
++  if (!EnsureHostGpuMemoryAllocated(start, length)) {
++    return false;
++  }
++  {
++    auto global_lock = global_critical_region_.Acquire();
++    uint32_t page_first = start >> page_size_log2_;
++    uint32_t page_last = (start + length - 1) >> page_size_log2_;
++    uint32_t block_first = page_first >> 6;
++    uint32_t block_last = page_last >> 6;
++    bool all_valid = true;
++    for (uint32_t i = block_first; i <= block_last; ++i) {
++      uint64_t block_valid = system_page_flags_valid_[i];
++      if (i == block_first) {
++        block_valid |= (uint64_t(1) << (page_first & 63)) - 1;
++      }
++      if (i == block_last && (page_last & 63) != 63) {
++        block_valid |= ~((uint64_t(1) << ((page_last & 63) + 1)) - 1);
++      }
++      if (block_valid != UINT64_MAX) {
++        all_valid = false;
++        break;
++      }
++    }
++    if (all_valid) {
++      return true;
++    }
++  }
+   std::pair<uint32_t, uint32_t> range(start, length);
+   return RequestRanges(&range, 1);
+ }
