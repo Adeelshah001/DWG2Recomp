@@ -11,12 +11,15 @@
 
 ## Features
 
-- **3-Region Omni-Launcher (USA, Europe & Japan):** supports original USA, Europe (*Dynasty Warriors: Gundam 2*), and Japan (*Gundam Musou 2*) Xbox 360 ISOs in one installation, with a controller-usable, 6-language Edition Picker (`[USA/EU]` vs `[JAP]`) and faster parallel installation/verification.
-- **Dual Audio & FMV Language Switching:** switch between English and Japanese voices and cutscenes directly from a second region ISO in the `game/` folder (with a live FMV extraction progress bar).
-- **Recomp Menu (6 Languages):** opens with L2, LT, the PS5 touchpad, or F1; localized in English, French, German, Italian, Spanish, and Japanese, with pause/resume, restart, quit, update checks, and bidirectional game switching between *Dynasty Warriors: Gundam 2* and *Gundam Musou 2* (with separate saves).
-- **Graphics & Display:** live 720p, 1440p, and 2160p scaling (including Intel ROV support), +100% FOV slider with expanded culling and 2D battle effects, VSync, FPS counter, and experimental >60 FPS presentation.
-- **Custom Controls & Prompts:** full controller and keyboard remapping plus 8 controller prompt styles (PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Keyboard) with Auto detection.
-- **Quality of Life & Parity:** post-mission Slot 01 autosave, startup Slot 01 autoload, startup logo skip, title screen Quit Game confirmation, System Storage wording, and experimental Turbo Mode (+10%) across all 3 regions.
+- **Play Any Region in One Install:** Supports USA, Europe (*Dynasty Warriors: Gundam 2*), and Japan (*Gundam Musou 2*) Xbox 360 copies, with a controller-friendly Edition Picker and separate saves per edition.
+- **In-Game Recomp Menu (6 Languages):** Open anytime with **L2**, **LT**, the **PS5 touchpad**, or **F1** in English, French, German, Italian, Spanish, or Japanese for settings, Pause/Restart/Quit, edition switching, and one-click updates.
+- **Dual Audio & Cutscene Language Switching:** Mix English or Japanese voices and cutscenes cleanly when a second region disc image is in your `game` folder.
+- **HD Resolution & Frame Rate Options:** Live **720p / 1440p / 4K** scaling, VSync, an FPS counter, smoother 60 FPS menus, and experimental **>60 FPS** presentation.
+- **Expanded Field of View (FOV):** Adjustable **+0% to +100% FOV slider** with expanded visibility so wider camera angles render cleanly.
+- **Turbo Mode:** Experimental **+10% battle speed** toggle for faster-paced combat.
+- **Custom Controls & Controller Prompts:** Full keyboard and gamepad remapping, plus 8 selectable button prompt styles (**PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Keyboard**) with automatic detection.
+- **Reciprocal Friendship:** Mirrors pilot relationship gains and drops in both directions so both pilots' charts progress together (On Recommended, off by default).
+- **Quality-of-Life Toggles:** Post-mission **Autosave** toggle (turn Off to protect Interim Saves), automatic save loading on startup, intro logo skip, and direct **Quit Game** from the Title Screen.
 
 ## Feature previews
 

@@ -11,12 +11,15 @@
 
 ## Funktionen
 
-- **3-Regionen-Omni-Launcher (USA, Europa & Japan):** unterstützt originale Xbox-360-ISOs der USA-, Europa- (*Dynasty Warriors: Gundam 2*) und Japan-Version (*Gundam Musou 2*) in einer Installation, mit einer per Controller bedienbaren, 6-sprachigen Editionsauswahl (`[USA/EU]` vs. `[JAP]`) sowie schnellerer paralleler Installation/Prüfung.
-- **Dual-Audio & FMV-Sprachwechsel:** wechsle direkt über eine zweite Regions-ISO im Ordner `game/` zwischen englischer und japanischer Sprachausgabe sowie Zwischensequenzen (mit Live-Fortschrittsbalken für die FMV-Extraktion).
-- **Recomp-Menü (6 Sprachen):** öffnet sich mit L2, LT, dem PS5-Touchpad oder F1; lokalisiert auf Englisch, Französisch, Deutsch, Italienisch, Spanisch und Japanisch – mit Pause/Fortsetzen, Neustart, Beenden, Update-Prüfung und bidirektionalem Wechsel zwischen *Dynasty Warriors: Gundam 2* und *Gundam Musou 2* (mit getrennten Spielständen).
-- **Grafik & Anzeige:** Live-Skalierung auf 720p, 1440p und 2160p (inklusive Intel-ROV-Unterstützung), +100 %-Sichtfeldregler mit erweitertem Culling und 2D-Kampfeffekten, VSync, FPS-Zähler sowie experimenteller Darstellung über 60 FPS.
-- **Individuelle Steuerung & Tasten-Icons:** vollständige Tastenbelegung für Controller und Tastatur plus 8 Symbolstile (PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Tastatur) mit automatischer Erkennung.
-- **Komfort & Parität:** automatisches Speichern nach Missionen auf Slot 01, automatisches Laden von Slot 01 beim Start, Überspringen der Startlogos, Bestätigung zum Beenden vom Titelbildschirm, Systemspeicher-Hinweistexte und experimenteller Turbo-Modus (+10 %) in allen 3 Regionen.
+- **Alle Regionen in einer Installation spielen:** Unterstützt Xbox-360-Versionen aus den USA, Europa (*Dynasty Warriors: Gundam 2*) und Japan (*Gundam Musou 2*) mit controllerfreundlicher Editionsauswahl und getrennten Spielständen pro Edition.
+- **In-Game-Recomp-Menü (6 Sprachen):** Jederzeit über **L2**, **LT**, das **PS5-Touchpad** oder **F1** auf Englisch, Französisch, Deutsch, Italienisch, Spanisch oder Japanisch öffnen – für Einstellungen, Pause/Neustart/Beenden, Editionswechsel und Ein-Klick-Updates.
+- **Dual-Audio & Zwischensequenz-Sprachwechsel:** Kombiniere englische oder japanische Sprachausgabe und Zwischensequenzen nahtlos, sobald ein zweites Regions-Disc-Image im Ordner `game` liegt.
+- **HD-Auflösung & Bildraten-Optionen:** Live-Skalierung auf **720p / 1440p / 4K**, VSync, FPS-Zähler, flüssigere 60-FPS-Menüs und experimentelle **>60-FPS**-Darstellung.
+- **Erweitertes Sichtfeld (FOV):** Anpassbarer **+0 %- bis +100 %-FOV-Regler** mit erweiterter Sichtweite, damit breitere Kamerawinkel sauber dargestellt werden.
+- **Turbo-Modus:** Experimenteller **+10 %-Kampfgeschwindigkeits**-Schalter für schnelleres Kampfgeschehen.
+- **Eigene Steuerung & Controller-Symbole:** Vollständige Tastenbelegung für Tastatur und Gamepad sowie 8 wählbare Symbolstile (**PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Tastatur**) mit automatischer Erkennung.
+- **Gegenseitige Freundschaft:** Spiegelt Beziehungsgewinne und -verluste zwischen Piloten in beide Richtungen, sodass sich beide Übersichten gemeinsam entwickeln (Ein empfohlen, standardmäßig aus).
+- **Komfort-Schalter:** **Autosave**-Schalter nach Missionen (zum Schutz von Zwischenspeicherungen ausschaltbar), automatisches Laden beim Start, Überspringen der Startlogos und direktes **Spiel beenden** vom Titelbildschirm.
 
 ## Funktionsvorschau
 

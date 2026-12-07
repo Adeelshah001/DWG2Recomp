@@ -11,12 +11,15 @@
 
 ## Fonctionnalités
 
-- **Omni-lanceur 3 régions (USA, Europe & Japon) :** prend en charge les ISO Xbox 360 originales USA, Europe (*Dynasty Warriors: Gundam 2*) et Japon (*Gundam Musou 2*) dans une même installation, avec un sélecteur d'édition utilisable à la manette en 6 langues (`[USA/EU]` ou `[JAP]`) et une installation/vérification parallèle accélérée.
-- **Double audio et changement de langue des FMV :** passez des voix et cinématiques anglaises aux voix et cinématiques japonaises directement depuis une seconde ISO régionale placée dans le dossier `game/` (avec barre de progression en direct pour l'extraction des FMV).
-- **Menu Recomp (6 langues) :** s'ouvre avec L2, LT, le pavé tactile de la manette PS5 ou F1 ; traduit en anglais, français, allemand, italien, espagnol et japonais, avec pause/reprise, redémarrage, sortie, recherche de mises à jour et basculement bidirectionnel entre *Dynasty Warriors: Gundam 2* et *Gundam Musou 2* (avec sauvegardes séparées).
-- **Graphismes et affichage :** mise à l'échelle en direct 720p, 1440p et 2160p (avec prise en charge Intel ROV), curseur de champ de vision jusqu'à +100 % avec culling et effets 2D étendus, VSync, compteur de FPS et affichage expérimental au-delà de 60 FPS.
-- **Contrôles personnalisés et icônes :** réaffectation complète des commandes (manette et clavier) et 8 styles d'icônes de touches (PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, clavier) avec détection automatique.
-- **Confort de jeu et parité 3 régions :** sauvegarde automatique sur l'emplacement 01 après les missions, chargement automatique de l'emplacement 01 au démarrage, passage des logos d'intro, confirmation pour quitter depuis l'écran-titre, libellé stockage système et mode Turbo expérimental (+10 %) sur les 3 régions.
+- **Jouer à toutes les régions dans une seule installation :** prend en charge les versions Xbox 360 USA, Europe (*Dynasty Warriors: Gundam 2*) et Japon (*Gundam Musou 2*), avec un sélecteur d'édition utilisable à la manette et des sauvegardes séparées par édition.
+- **Menu Recomp en jeu (6 langues) :** s'ouvre à tout moment avec **L2**, **LT**, le **pavé tactile PS5** ou **F1** en anglais, français, allemand, italien, espagnol ou japonais pour les paramètres, Pause/Redémarrer/Quitter, le changement d'édition et les mises à jour en un clic.
+- **Double audio et changement de langue des cinématiques :** combinez librement les voix et cinématiques anglaises ou japonaises dès qu'une seconde image disque régionale est placée dans votre dossier `game`.
+- **Résolution HD et options de fréquence d'images :** mise à l'échelle en direct **720p / 1440p / 4K**, VSync, compteur de FPS, menus plus fluides à 60 FPS et affichage expérimental **>60 FPS**.
+- **Champ de vision (FOV) étendu :** curseur **FOV réglable de +0 % à +100 %** avec visibilité étendue pour un rendu propre aux angles de caméra élargis.
+- **Mode Turbo :** option expérimentale **+10 % de vitesse de combat** pour un rythme plus nerveux.
+- **Commandes et icônes de manette personnalisées :** réaffectation complète clavier/manette et 8 styles d'icônes (**PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, clavier**) avec détection automatique.
+- **Amitié réciproque :** répercute les gains et pertes de relation entre pilotes dans les deux sens afin que les deux tableaux progressent ensemble (Activé recommandé, désactivé par défaut).
+- **Options de confort de jeu :** bascule **Sauvegarde automatique** après mission (à désactiver pour préserver les sauvegardes temporaires), chargement automatique de la sauvegarde au démarrage, passage des logos d'intro et option directe **Quitter le jeu** depuis l'écran-titre.
 
 ## Aperçu des fonctionnalités
 
