@@ -27,12 +27,16 @@
 
 <table>
   <tr>
-    <th width="50%">Quit Game from Title Screen</th>
     <th width="50%">Recomp Menu</th>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/features/quit-game.png" alt="Quit Game confirmation" width="100%"></td>
     <td width="50%"><img src="assets/features/graphics-options.png" alt="In-game graphics settings" width="100%"></td>
+  </tr>
+  <tr>
+    <th width="50%">Quit Game from Title Screen</th>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/features/quit-game.png" alt="Quit Game confirmation" width="100%"></td>
   </tr>
   <tr>
     <th colspan="2">Field of View: Default to +100% (+50% Shown)</th>
