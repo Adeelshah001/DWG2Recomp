@@ -4,6 +4,7 @@ struct Dwg2ResolutionState {
  dwg2::ResolvedRanges ranges;
  std::filesystem::path cache_root;
  uint32_t title=0;
+ uint32_t hd_binding_gen=0;
 };
 std::unordered_map<const D3D12CommandProcessor*,std::unique_ptr<Dwg2ResolutionState>> dwg2_resolution_states;
 Dwg2ResolutionState& Dwg2Info(const D3D12CommandProcessor* processor) {
@@ -46,6 +47,14 @@ bool D3D12CommandProcessor::Dwg2ChangeResolution(uint32_t scale,uint32_t denomin
   }
   if(frame_open_ && !EndSubmission(true))migrated=false;
   if(!migrated || !AwaitAllQueueOperationsCompletion())return false;
+  if(!plan.empty()) {
+   std::ostringstream summary;
+   for(size_t i=0;i<plan.size()&&i<4;++i) {
+    if(i)summary<<", ";
+    summary<<"0x"<<std::hex<<std::uppercase<<plan[i].address<<std::dec<<"+"<<plan[i].length<<"(fmt="<<plan[i].format<<")";
+   }
+   REXGPU_INFO("DWG2 live resolution migrated {} scaled resolve range(s): {}{}",plan.size(),summary.str(),plan.size()>4?", ...":"");
+  }
  }
  // Allocate replacements before retiring old resources. Failure keeps the old
  // resource graph usable. Guest CPU state, registers and shared GPU memory stay.
@@ -93,9 +102,19 @@ bool D3D12CommandProcessor::Dwg2ChangeResolution(uint32_t scale,uint32_t denomin
  }
  current_guest_pipeline_=nullptr;current_external_pipeline_=nullptr;current_graphics_root_signature_=nullptr;
  viewport_cache_valid_=false;
+ // A cache replacement can reuse an identical guest key for a different host view.
+ // Keep GPU-owned resolves, but re-upload CPU pages for the new resource graph.
+ shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+ for(auto& k:current_texture_srv_keys_vertex_)k.key.MakeInvalid();
+ for(auto& k:current_texture_srv_keys_pixel_)k.key.MakeInvalid();
+ cbuffer_binding_descriptor_indices_vertex_.up_to_date=false;
+ cbuffer_binding_descriptor_indices_pixel_.up_to_date=false;
+ bindful_textures_written_vertex_=bindful_textures_written_pixel_=false;
+ bindful_samplers_written_vertex_=bindful_samplers_written_pixel_=false;
  InvalidateAllVertexBufferResidency();primitive_processor_->ClearCache();
+ state.hd_binding_gen=0;
  state.ranges.Clear();
- REXGPU_INFO("DWG2 live resolution applied: {}/{}, {}x{} internal/output target; frame resources rebuilt without restarting the title.",scale,denominator,profile.ResourceExtent(1280),profile.ResourceExtent(720));
+ REXGPU_INFO("DWG2 live resolution applied: {}/{}, {}x{} internal/output target; refreshed CPU pages and texture bindings.",scale,denominator,profile.ResourceExtent(1280),profile.ResourceExtent(720));
  return true;
 }
 void D3D12CommandProcessor::Dwg2ApplyResolutionRequest() {

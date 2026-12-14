@@ -1,6 +1,34 @@
 #pragma once
 #include <cstdint>
 
+// The menu DLL is shared by all three executables. Select the loaded title
+// here rather than using the compile-time region of a guest hook.
+namespace dwg2::addrs {
+struct AchievementTables {
+  uint32_t counts, pilots, missions, story_indices, story_flags, totals;
+  uint32_t official, gallery, suits, records, metadata;
+};
+// Native eligibility checks at 82111AE0 (USA/EU) and 820E0DF8 (JP).
+inline constexpr AchievementTables kWesternGoals{
+    0x826FA288, 0x826FA2B8, 0x82702E28, 0x82696C70, 0x826FA190, 0x82739C20,
+    0x8273DCE0, 0x8273EE58, 0x826FE2B8, 0x8270E5E8, 0x826FCAB8};
+inline constexpr AchievementTables kJapaneseGoals{
+    0x826AE4F4, 0x826D3030, 0x826DBBA0, 0x82615540, 0x8262CBF4, 0x82712998,
+    0x827152F8, 0x82716418, 0x826D7030, 0x826E7360, 0x826D5830};
+#if defined(DWG2_REGION_JP)
+#define DWG2_SUB_CHECK_ACHIEVEMENTS sub_820E0DF8
+inline constexpr auto& kCareerTables = kJapaneseGoals;
+inline constexpr uint32_t kCareerTitle = 0x4E4D07FB, kInterimSlotType = 12;
+inline constexpr unsigned kLocalAwardCount = 30;
+#else
+#define DWG2_SUB_CHECK_ACHIEVEMENTS sub_82111AE0
+inline constexpr auto& kCareerTables = kWesternGoals;
+inline constexpr uint32_t kCareerTitle = 0x4E4D0800, kInterimSlotType = 13;
+// The final three Western awards require online Ace Points.
+inline constexpr unsigned kLocalAwardCount = 27;
+#endif
+}  // namespace dwg2::addrs
+
 #if defined(DWG2_REGION_JP)
 
 // Hooked / imported guest function symbols (JP Gundam Musou 2, TitleID 4E4D07FB)

@@ -20,3 +20,4 @@
    bool IssueCopy_ReadbackResolvePath();
    bool IssueDraw_MemexportReadbackFullPath(uint32_t total_size);
    bool IssueDraw_MemexportReadbackFastPath(uint32_t total_size);
+

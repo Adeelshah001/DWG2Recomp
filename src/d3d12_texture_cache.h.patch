@@ -1,11 +1,32 @@
 --- a/include/rex/graphics/d3d12/texture_cache.h
 +++ b/include/rex/graphics/d3d12/texture_cache.h
-@@ -67,15 +67,18 @@
+@@ -12,11 +12,18 @@
+ #pragma once
+ 
+ #include <array>
++#include <chrono>
++#include <condition_variable>
++#include <deque>
+ #include <functional>
++#include <list>
+ #include <memory>
++#include <mutex>
++#include <thread>
+ #include <unordered_map>
+ #include <utility>
+ #include <vector>
++#include "hd_texture_pack.h"
+ 
+ #include <rex/assert.h>
+ #include <rex/graphics/d3d12/shader.h>
+@@ -67,15 +74,19 @@
      bool operator!=(const SamplerParameters& parameters) const { return value != parameters.value; }
    };
  
 +  // Fractional resolves already publish the native tiled bytes to shared memory.
 +  bool Dwg2UsesNativeResolveBuffer() const { return dwg2_scene_denominator_==2; }
++  uint32_t Dwg2HdBindingGeneration() const { return dwg2_hd_binding_generation_; }
++  void Dwg2RefreshHdBindings();
 +
    static std::unique_ptr<D3D12TextureCache> Create(const RegisterFile& register_file,
                                                     D3D12SharedMemory& shared_memory,
@@ -21,17 +42,27 @@
      if (!texture_cache->Initialize()) {
        return nullptr;
      }
-@@ -244,6 +247,9 @@
+@@ -85,6 +96,7 @@
+   ~D3D12TextureCache();
+ 
+   void ClearCache() override;
++  void CompletedSubmissionUpdated(uint64_t completed_submission_index) override;
+ 
+   void BeginSubmission(uint64_t new_submission_index) override;
+   void BeginFrame() override;
+@@ -244,6 +256,18 @@
        bool operator!=(const SRVDescriptorKey& other_key) const { return !(*this == other_key); }
      };
  
 +    int dwg2_atlas_kind=0,dwg2_prompt_style=1;
 +    uint32_t dwg2_input_generation=0;
 +    std::vector<uint8_t> dwg2_original;
++    uint32_t dwg2_hd_entry_=UINT32_MAX;
++    bool dwg2_ui_clamp_=false;
      ID3D12Resource* GetOrCreate3DAs2DResource(D3D12_RESOURCE_STATES end_state);
  
      explicit D3D12Texture(D3D12TextureCache& texture_cache, const TextureKey& key,
-@@ -279,6 +285,31 @@
+@@ -279,6 +303,46 @@
      // For bindless - indices in the global shader-visible descriptor heap.
      std::unordered_map<SRVDescriptorKey, uint32_t, SRVDescriptorKey::Hasher> srv_descriptors_;
    };
@@ -58,12 +89,41 @@
 +    uint32_t guest_height,uint32_t guest_pitch,uint32_t endian=0,uint64_t retained_offset=0,uint64_t destination_offset=0,uint32_t half_pixel_offset=0);
 +  bool Dwg2LoadRetainedRGBA8(D3D12Texture& texture,ID3D12Resource* retained,
 +    D3D12_RESOURCE_STATES retained_state,uint64_t retained_offset=0);
++  struct Dwg2HdCacheEntry {
++    Microsoft::WRL::ComPtr<ID3D12Resource> resource;
++    D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COPY_DEST;
++    uint64_t vram_bytes=0,last_use_sub=0;
++    bool queued=false,failed=false,in_lru=false;
++    std::vector<uint8_t> prompt_base;
++    uint32_t prompt_style=1,input_generation=0;
++    int prompt_kind=0;
++    std::unordered_map<D3D12Texture::SRVDescriptorKey, uint32_t, D3D12Texture::SRVDescriptorKey::Hasher> srv_descriptors;
++    std::list<uint32_t>::iterator lru_it{};
++  };
++  Dwg2HdCacheEntry* Dwg2FindHdCacheEntry(uint32_t entry_idx);
++  const Dwg2HdCacheEntry* Dwg2FindHdCacheEntry(uint32_t entry_idx) const;
 +  void Dwg2RecognizeAtlas(D3D12Texture& texture);
 +  void Dwg2ApplyAtlas(D3D12Texture& texture);
++  bool Dwg2ShouldUseHd(const D3D12Texture& texture) const;
++  uint32_t Dwg2AllocateTextureDescriptor();
++  uint32_t Dwg2FindOrCreateHdDescriptor(D3D12Texture& texture,xenos::DataDimension dimension,uint32_t host_swizzle);
++  void Dwg2StartHdWorkers();
++  void Dwg2ShutdownHdWorkers();
++  void Dwg2ReloadHdPack();
++  void Dwg2BeginSubmissionHd();
++  void Dwg2HdEnsureQueued(D3D12Texture& texture);
++  void Dwg2HdApplyPromptAtlas(D3D12Texture& texture);
++  void Dwg2TouchHdResident(uint32_t entry_idx);
++  bool Dwg2EvictHdIfNeeded(uint64_t needed_bytes);
++  void Dwg2ReleaseCacheEntry(uint32_t entry_idx);
++  void Dwg2ClearHdCache();
++  void Dwg2LogHdStats();
++  bool Dwg2UploadHdPixels(uint32_t entry_idx,Dwg2HdCacheEntry& cache,uint16_t width,uint16_t height,DXGI_FORMAT format,
++    uint32_t src_row_pitch,const uint8_t* data,size_t data_size,bool create_resource,bool* budget_blocked=nullptr);
  
    static constexpr uint32_t kSRVDescriptorCachePageSize = 65536;
  
-@@ -352,7 +383,7 @@
+@@ -352,7 +416,7 @@
    explicit D3D12TextureCache(const RegisterFile& register_file, D3D12SharedMemory& shared_memory,
                               uint32_t draw_resolution_scale_x, uint32_t draw_resolution_scale_y,
                               D3D12CommandProcessor& command_processor,
@@ -72,7 +132,7 @@
  
    bool Initialize();
  
-@@ -456,6 +487,24 @@
+@@ -456,6 +520,43 @@
  
    D3D12CommandProcessor& command_processor_;
    bool bindless_resources_used_;
@@ -94,6 +154,27 @@
 +  Microsoft::WRL::ComPtr<ID3D12PipelineState> dwg2_fractional_pack_;
 +  Microsoft::WRL::ComPtr<ID3D12PipelineState> dwg2_fractional_readback_;
 +  Microsoft::WRL::ComPtr<ID3D12PipelineState> dwg2_depth_pack_,dwg2_depth_load_;
++  struct Dwg2HdDecodeRequest {
++    uint32_t entry_idx=UINT32_MAX;uint64_t pack_epoch=0;
++  };
++  struct Dwg2HdDecodeResult {
++    uint32_t entry_idx=UINT32_MAX;uint64_t pack_epoch=0;bool ok=false;std::vector<uint8_t> data;
++  };
++  dwg2::hd_pack::PackIndex dwg2_hd_pack_;
++  bool dwg2_hd_enabled_=false,dwg2_hd_pack_attempted_=false,dwg2_hd_shutting_down_=false,dwg2_hd_workers_stop_=false,dwg2_hd_clear_pending_=false;
++  int dwg2_hd_last_ctrl_style_=1;
++  uint32_t dwg2_hd_reload_gen_=0,dwg2_hd_binding_generation_=1;
++  uint64_t dwg2_hd_pack_epoch_=1,dwg2_hd_total_vram_bytes_=0,dwg2_hd_completed_sub_=0;
++  uint64_t dwg2_hd_stat_matched_=0,dwg2_hd_stat_uploaded_=0,dwg2_hd_stat_failed_=0,dwg2_hd_stat_binds_=0;
++  std::chrono::steady_clock::time_point dwg2_hd_stat_window_start_{};
++  std::unordered_map<uint32_t,Dwg2HdCacheEntry> dwg2_hd_cache_;
++  std::list<uint32_t> dwg2_hd_lru_;
++  std::vector<std::pair<uint64_t,Microsoft::WRL::ComPtr<ID3D12Resource>>> dwg2_hd_deferred_releases_;
++  std::mutex dwg2_hd_queue_mutex_;
++  std::condition_variable dwg2_hd_queue_cv_;
++  std::deque<Dwg2HdDecodeRequest> dwg2_hd_pending_;
++  std::deque<Dwg2HdDecodeResult> dwg2_hd_completed_;
++  std::vector<std::thread> dwg2_hd_workers_;
  
    Microsoft::WRL::ComPtr<ID3D12RootSignature> load_root_signature_;
    std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, kLoadShaderCount> load_pipelines_;

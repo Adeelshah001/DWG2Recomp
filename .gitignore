@@ -19,6 +19,7 @@
 *_init.*
 *_register.*
 *shader*
+!src/portable-sdk/*shader*.patch
 toolchain.local.json
 display.ini*
 prompts.ini*

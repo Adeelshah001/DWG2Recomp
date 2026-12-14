@@ -61,6 +61,12 @@
  
  // Generated with `xb buildshaders`.
  namespace shaders {
+@@ -58,4 +100,4 @@
+ #include "../shaders/bytecode/d3d12_5_1/fxaa_cs.h"
+ #include "../shaders/bytecode/d3d12_5_1/fxaa_extreme_cs.h"
+-#include "../shaders/bytecode/d3d12_5_1/resolve_downscale_cs.h"
++#include "resolve_downscale_bytecode.h"
+ }  // namespace shaders
 @@ -147,6 +189,7 @@
  void D3D12CommandProcessor::InitializeShaderStorage(const std::filesystem::path& cache_root,
                                                      uint32_t title_id, bool blocking) {
@@ -125,7 +131,32 @@
  
    if (!BeginSubmission(true)) {
      return false;
-@@ -2439,6 +2494,8 @@
+@@ -2401,13 +2456,24 @@
+   if (REXCVAR_GET(async_shader_compilation) &&
+       pipeline_cache_->GetD3D12PipelineByHandle(pipeline_handle) == nullptr) {
+     return true;
+   }
+ 
+   // Update the textures - this may bind pipelines.
+   uint32_t used_texture_mask =
+       vertex_shader->GetUsedTextureMaskAfterTranslation() |
+       (pixel_shader != nullptr ? pixel_shader->GetUsedTextureMaskAfterTranslation() : 0);
+   texture_cache_->RequestTextures(used_texture_mask);
++  if (uint32_t& last_hd_gen = Dwg2Info(this).hd_binding_gen;
++      texture_cache_->Dwg2HdBindingGeneration() != last_hd_gen) {
++    last_hd_gen = texture_cache_->Dwg2HdBindingGeneration();
++    texture_cache_->Dwg2RefreshHdBindings();
++    cbuffer_binding_descriptor_indices_vertex_.up_to_date = false;
++    cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
++    bindful_textures_written_vertex_ = false;
++    bindful_textures_written_pixel_ = false;
++    for (auto& k : current_texture_srv_keys_vertex_) k.key.MakeInvalid();
++    for (auto& k : current_texture_srv_keys_pixel_) k.key.MakeInvalid();
++  }
+ 
+   // Bind the pipeline after configuring it and doing everything that may bind
+   // other pipelines.
+@@ -2439,6 +2505,8 @@
    viewport_key.flags = (uint32_t(convert_z_to_float24) << 0) |
                         (uint32_t(host_render_targets_used) << 1) | (uint32_t(ps_writes_depth) << 2);
  

@@ -12,14 +12,16 @@
 ## Funktionen
 
 - **Alle Regionen in einer Installation spielen:** Unterstützt Xbox-360-Versionen aus den USA, Europa (*Dynasty Warriors: Gundam 2*) und Japan (*Gundam Musou 2*) mit controllerfreundlicher Editionsauswahl und getrennten Spielständen pro Edition.
-- **In-Game-Recomp-Menü (6 Sprachen):** Jederzeit über **L2**, **LT**, das **PS5-Touchpad** oder **F1** auf Englisch, Französisch, Deutsch, Italienisch, Spanisch oder Japanisch öffnen – für Einstellungen, Pause/Neustart/Beenden, Editionswechsel und Ein-Klick-Updates.
+- **In-Game-Recomp-Menü (6 Sprachen):** Jederzeit über **L2**, **LT**, das **PS5-Touchpad** oder **F1** auf Englisch, Französisch, Deutsch, Italienisch, Spanisch oder Japanisch öffnen – mit Seitenleisten-Tabs, einheitlichen Steuerungs- und Bestätigungsfenstern, 100 % opaken Außenfeldern für klare Lesbarkeit über Spielmenüs, optionalen Original-Menü-Sounds, Pause/Neustart/Beenden, Editionswechsel und Ein-Klick-Updates.
+- **Erfolge & lokale Wiederherstellung:** Eigener Tab **Erfolge** im Recomp-Menü mit lokaler Verfolgung und Wiederherstellung von Erfolgen über die Editionen USA, Europa und Japan hinweg.
+- **Optionales 4×-HD-2D-Texturpaket:** Lade das bereinigte vollständige 4×-Anime-6B-Paket (~1,3 GB, empfohlen oberhalb von nativen 720p) direkt über **Recomp-Menü > Anzeige > HD-2D-Texturen** herunter und schalte es im laufenden Spiel um – mit nahtlos bereinigten HUD-, Menü- und Dialog-Atlanten; gemeinsame 2D-Grafiken funktionieren automatisch auch in der Japan-Version (*Gundam Musou 2*), während rein japanische Texte nativ bleiben.
 - **Dual-Audio & Zwischensequenz-Sprachwechsel:** Kombiniere englische oder japanische Sprachausgabe und Zwischensequenzen nahtlos, sobald ein zweites Regions-Disc-Image im Ordner `game` liegt.
-- **HD-Auflösung & Bildraten-Optionen:** Live-Skalierung auf **720p / 1440p / 4K**, VSync, FPS-Zähler, flüssigere 60-FPS-Menüs und experimentelle **>60-FPS**-Darstellung.
+- **HD-Auflösung & Bildraten-Optionen:** Live-Skalierung auf **720p / 1440p / 4K** inklusive sauberem Herunterschalten von 1440p/4K mitten in der Mission, VSync, FPS-Zähler, flüssigere 60-FPS-Menüs und experimentelle **>60-FPS**-Darstellung.
 - **Erweitertes Sichtfeld (FOV):** Anpassbarer **+0 %- bis +100 %-FOV-Regler** mit erweiterter Sichtweite, damit breitere Kamerawinkel sauber dargestellt werden.
 - **Turbo-Modus:** Experimenteller **+10 %-Kampfgeschwindigkeits**-Schalter für schnelleres Kampfgeschehen.
 - **Eigene Steuerung & Controller-Symbole:** Vollständige Tastenbelegung für Tastatur und Gamepad sowie 8 wählbare Symbolstile (**PS3, PS4, PS5, Xbox 360, Xbox One, Xbox Series, Switch, Tastatur**) mit automatischer Erkennung.
 - **Gegenseitige Freundschaft:** Spiegelt Beziehungsgewinne und -verluste zwischen Piloten in beide Richtungen, sodass sich beide Übersichten gemeinsam entwickeln (Ein empfohlen, standardmäßig aus).
-- **Komfort-Schalter:** **Autosave**-Schalter nach Missionen (zum Schutz von Zwischenspeicherungen ausschaltbar), automatisches Laden beim Start, Überspringen der Startlogos und direktes **Spiel beenden** vom Titelbildschirm.
+- **Komfort-Schalter & Launcher-Feinschliff:** **Autosave**-Schalter nach Missionen (zum Schutz von Zwischenspeicherungen ausschaltbar), automatisches Laden beim Start, Überspringen der Startlogos, direktes **Spiel beenden** vom Titelbildschirm, automatische Desktop-Verknüpfung bei der Erstinstallation sowie verbesserter Fensterfokus bei Updates.
 
 ## Funktionsvorschau
 

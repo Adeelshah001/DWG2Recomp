@@ -151,7 +151,7 @@
    // Begin the command list with the command allocator not currently potentially
    // used on the GPU.
    UINT64 current_paint_submission = paint_context_.paint_submission_tracker.GetCurrentSubmission();
-@@ -1129,6 +1238,54 @@
+@@ -1129,6 +1238,56 @@
      ExecuteUIDrawersFromUIThread(ui_draw_context);
    }
  
@@ -173,11 +173,13 @@
 +      return s;
 +    }();
 +    dwg2::recomp_menu::Actions menu_act;
++    menu_act.achievements = dwg2::recomp_menu::RuntimeAchievements;
 +    menu_act.is_paused = [] { return dwg2::pause::Requested(); };
 +    menu_act.is_fullscreen = [] { return Dwg2GraphicsValue(2) != 0; };
 +    menu_act.resolution = [] { return Dwg2GraphicsValue(0); };
 +    menu_act.resolution_pending = [] { return Dwg2GraphicsValue(3); };
 +    menu_act.fov = [] { return Dwg2GraphicsValue(1); };
++    menu_act.hd_textures = [] { return Dwg2GraphicsValue(18) != 0; };
 +    menu_act.fps = [] { return Dwg2GraphicsValue(5); };
 +    menu_act.fps_counter = [] { return Dwg2GraphicsValue(6) != 0; };
 +    menu_act.vsync = [] { return Dwg2GraphicsValue(4) != 0; };
@@ -207,7 +209,7 @@
    // End drawing to the back buffer.
    D3D12_RESOURCE_BARRIER barrier_rtv_to_present;
    barrier_rtv_to_present.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-@@ -1155,9 +1311,39 @@
+@@ -1155,9 +1312,39 @@
    // fullscreen is ever used in, the allow tearing flag must not be passed in
    // fullscreen, but DXGI fullscreen is largely unneeded with the flip
    // presentation model used in Direct3D 12).

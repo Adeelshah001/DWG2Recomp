@@ -81,7 +81,8 @@ struct Strings {
   const char* fov_default;
   const char* fov_prefix;
   const char* fov_mark_default;
-  const char* fov_mark_rec;
+  const char* fov_mark_mid;
+  const char* hd_textures;
 
   const char* frame_rate;
   const char* uncapped;
@@ -90,7 +91,6 @@ struct Strings {
   const char* vsync;
   const char* turbo_mode;
   const char* reciprocal_friendship;
-  const char* on_recommended;
   const char* reciprocal_note;
   const char* autosave;
   const char* autosave_note;
@@ -116,6 +116,8 @@ struct Strings {
   const char* lang_restart_title;
   const char* fmv_extract_title;
   const char* fmv_extracting_title;
+  const char* hd_download_title;
+  const char* hd_downloading_title;
   const char* region_switch_title;
   const char* unsaved_lost;
   const char* lang_restart_body;
@@ -123,6 +125,8 @@ struct Strings {
   const char* fmv_extract_jp_body;
   const char* fmv_extract_en_body;
   const char* fmv_extracting_body;
+  const char* hd_download_body;
+  const char* hd_downloading_body;
   const char* region_switch_to_jp_body;
   const char* region_switch_to_en_body;
   const char* yes;
@@ -156,6 +160,7 @@ struct Strings {
   const char* toast_res_pending;
   const char* toast_save_fullscreen_err;
   const char* toast_save_fov_err;
+  const char* toast_save_hd_err;
   const char* toast_save_fps_err;
   const char* toast_save_fps_counter_err;
   const char* toast_save_vsync_err;
@@ -172,6 +177,8 @@ struct Strings {
   const char* toast_fmv_usa_iso_missing;
   const char* toast_fmv_extract_ok;
   const char* toast_fmv_extract_err;
+  const char* toast_hd_download_ok;
+  const char* toast_hd_download_err;
   const char* toast_jp_game_missing;
   const char* toast_en_game_missing;
 
@@ -188,6 +195,15 @@ struct Strings {
   const char* bind_rs_y;
   const char* bind_space;
   const char* bind_key_prefix;
+
+  const char* tab_general;
+  const char* grp_gameplay;
+  const char* tab_hint;
+  const char* reset_defaults;
+  const char* reset_defaults_title;
+  const char* reset_defaults_body;
+  const char* toast_reset_ok;
+  const char* toast_reset_err;
 
   std::array<const char*, dwg2::input::Count> actions;
 };
@@ -217,7 +233,8 @@ inline constexpr Strings kTables[6] = {
         "FOV: Default",
         "FOV: +",
         "Default",
-        "+50% (Recommended)",
+        "+50%",
+        "HD 2D Textures",
         "Frame Rate",
         "Uncapped",
         "Above 60 FPS is experimental. Game logic stays at 60 Hz.",
@@ -225,7 +242,6 @@ inline constexpr Strings kTables[6] = {
         "VSync",
         "Turbo Mode (+10%)",
         "Reciprocal Friendship",
-        "On (Recommended)",
         "Mirrors gains and drops both ways (applies next mission).",
         "Autosave",
         "Saves automatically after missions (applies after Game Over too).",
@@ -248,12 +264,16 @@ inline constexpr Strings kTables[6] = {
         "Restart Required",
         "FMV Extraction Required",
         "Extracting FMVs...",
+        "Download HD 2D Textures?",
+        "Downloading HD 2D Pack...",
         "Switch Game Version?",
         "Unsaved progress will be lost.",
         "Restart now to apply the new language? Unsaved progress will be lost.",
         "Restart now to apply the new voice language? Unsaved progress will be lost.",
         "Japanese FMVs require extracting ~3.0 GB from the JP ISO. Extract now?",
         "English FMVs require extracting ~2.7 GB from the USA ISO. Extract now?",
+        "Please wait. The game is paused until finished.",
+        "Recommended only above 720p (1080p/1440p/4K). Shared 2D art works on Japan; JP-only text stays native (~1.3 GB). Download?",
         "Please wait. The game is paused until finished.",
         "Switching to JP installs/launches Gundam Musou 2 (JP text, voices, FMVs). Save files are separate.",
         "This language installs/launches Dynasty Warriors: Gundam 2. Save files are separate.",
@@ -286,6 +306,7 @@ inline constexpr Strings kTables[6] = {
         "Resolution change pending.",
         "Could not save fullscreen setting.",
         "Could not save FOV setting.",
+        "Could not save HD 2D texture setting.",
         "Could not save FPS setting.",
         "Could not save FPS counter.",
         "Could not save VSync setting.",
@@ -302,6 +323,8 @@ inline constexpr Strings kTables[6] = {
         "USA ISO required to extract EN FMVs",
         "FMVs extracted. Restart required to apply.",
         "FMV extraction failed.",
+        "HD 2D textures downloaded and enabled.",
+        "HD 2D texture pack download failed.",
         "Japan ISO not found in game/ folder.",
         "USA/EU ISO not found in game/ folder.",
         "Unbound",
@@ -317,6 +340,14 @@ inline constexpr Strings kTables[6] = {
         "Right Stick Y",
         "Space",
         "Key ",
+        "General",
+        "Gameplay",
+        "Switch tabs with Tab or click",
+        "Reset to Defaults",
+        "Reset to Defaults?",
+        "Restore graphics and gameplay defaults and use the disc's FMVs?",
+        "Defaults restored.",
+        "Could not restore all defaults.",
         {
             "A / Cross",        "B / Circle",       "X / Square",       "Y / Triangle",
             "LB / L1",          "RB / R1",          "LT / L2",          "RT / R2",
@@ -351,7 +382,8 @@ inline constexpr Strings kTables[6] = {
         "Champ : Défaut",
         "Champ : +",
         "Défaut",
-        "+50% (Recommandé)",
+        "+50%",
+        "Textures 2D HD",
         "Fréquence d'images",
         "Illimité",
         "Au-delà de 60 FPS, expérimental. Logique de jeu à 60 Hz.",
@@ -359,7 +391,6 @@ inline constexpr Strings kTables[6] = {
         "VSync",
         "Mode Turbo (+10%)",
         "Amitié réciproque",
-        "Oui (Recommandé)",
         "Partage les gains et pertes dans les deux sens (prochaine mission).",
         "Sauvegarde auto",
         "Sauvegarde auto après les missions (y compris après Game Over).",
@@ -382,12 +413,16 @@ inline constexpr Strings kTables[6] = {
         "Redémarrage requis",
         "Extraction vidéo requise",
         "Extraction des vidéos...",
+        "Télécharger pack HD 2D ?",
+        "Téléchargement pack HD 2D...",
         "Changer de version ?",
         "La progression non sauvegardée sera perdue.",
         "Redémarrer pour appliquer la langue ? Progrès non sauvé perdu.",
         "Redémarrer pour appliquer les voix ? Progrès non sauvé perdu.",
         "Les vidéos JP demandent ~3.0 Go extraits de l'ISO JP. Extraire ?",
         "Les vidéos EN demandent ~2.7 Go extraits de l'ISO USA. Extraire ?",
+        "Veuillez patienter. Le jeu est en pause pendant l'opération.",
+        "Recommandé au-delà de 720p (1080p/1440p/4K). L'art 2D commun fonctionne sur JP; le texte JP reste natif (~1.3 Go). Télécharger ?",
         "Veuillez patienter. Le jeu est en pause pendant l'opération.",
         "Passer en japonais installe/lance Gundam Musou 2 (textes, voix, vidéos JP). Sauvegardes séparées.",
         "Cette langue installe/lance Dynasty Warriors: Gundam 2. Sauvegardes séparées.",
@@ -420,6 +455,7 @@ inline constexpr Strings kTables[6] = {
         "Changement de résolution en cours.",
         "Impossible d'enregistrer le plein écran.",
         "Impossible d'enregistrer le champ de vision.",
+        "Impossible d'enregistrer les textures HD 2D.",
         "Impossible d'enregistrer la fréquence FPS.",
         "Impossible d'enregistrer le compteur FPS.",
         "Impossible d'enregistrer la VSync.",
@@ -436,6 +472,8 @@ inline constexpr Strings kTables[6] = {
         "ISO USA requis pour extraire les vidéos EN",
         "Vidéos extraites. Redémarrage requis.",
         "Échec de l'extraction vidéo.",
+        "Textures HD 2D téléchargées et activées.",
+        "Échec du téléchargement des textures HD 2D.",
         "ISO japonais introuvable dans game/.",
         "ISO USA/EU introuvable dans game/.",
         "Non assigné",
@@ -451,6 +489,14 @@ inline constexpr Strings kTables[6] = {
         "Stick droit Y",
         "Espace",
         "Touche ",
+        "Général",
+        "Jeu",
+        "Onglets : Tab ou clic",
+        "Rétablir les paramètres par défaut",
+        "Rétablir les paramètres par défaut ?",
+        "Rétablir les réglages graphiques et de jeu et utiliser les vidéos du disque ?",
+        "Paramètres par défaut rétablis.",
+        "Impossible de rétablir tous les paramètres.",
         {
             "A / Croix",         "B / Cercle",        "X / Carré",         "Y / Triangle",
             "LB / L1",           "RB / R1",           "LT / L2",           "RT / R2",
@@ -485,7 +531,8 @@ inline constexpr Strings kTables[6] = {
         "Sichtfeld: Std.",
         "Sichtfeld: +",
         "Standard",
-        "+50% (Empfohlen)",
+        "+50%",
+        "HD-2D-Texturen",
         "Bildrate",
         "Unbegrenzt",
         "Über 60 FPS ist experimentell. Spiellogik bleibt bei 60 Hz.",
@@ -493,7 +540,6 @@ inline constexpr Strings kTables[6] = {
         "VSync",
         "Turbo-Modus (+10%)",
         "Gegenseitige Freundschaft",
-        "Ein (Empfohlen)",
         "Spiegelt Gewinne und Verluste beidseitig (ab nächster Mission).",
         "Autom. Speichern",
         "Speichert nach Missionen automatisch (gilt auch nach Game Over).",
@@ -516,12 +562,16 @@ inline constexpr Strings kTables[6] = {
         "Neustart erforderlich",
         "Video-Extraktion erforderlich",
         "Extrahiere Videos...",
+        "HD-2D-Paket laden?",
+        "Lade HD-2D-Paket...",
         "Spielversion wechseln?",
         "Nicht gespeicherter Fortschritt geht verloren.",
         "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
         "Zum Übernehmen neu starten? Ungespeichertes geht verloren.",
         "JP-Videos extrahieren ~3.0 GB aus der JP-ISO. Jetzt extrahieren?",
         "EN-Videos extrahieren ~2.7 GB aus der USA-ISO. Jetzt extrahieren?",
+        "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
+        "Nur über 720p empfohlen (1080p/1440p/4K). Geteilte 2D-Grafik läuft auf JP; rein japanischer Text bleibt nativ (~1.3 GB). Laden?",
         "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
         "Japanisch installiert/startet Gundam Musou 2 (JP-Text/Ton/Videos). Eigene Speicherstände.",
         "Diese Sprache installiert/startet Dynasty Warriors: Gundam 2. Eigene Speicherstände.",
@@ -554,6 +604,7 @@ inline constexpr Strings kTables[6] = {
         "Auflösungswechsel läuft noch.",
         "Vollbild konnte nicht gespeichert werden.",
         "Sichtfeld konnte nicht gespeichert werden.",
+        "HD-2D-Texturen konnten nicht gespeichert werden.",
         "FPS-Limit konnte nicht gespeichert werden.",
         "FPS-Zähler konnte nicht gespeichert werden.",
         "VSync konnte nicht gespeichert werden.",
@@ -570,6 +621,8 @@ inline constexpr Strings kTables[6] = {
         "USA-ISO für EN-Videos erforderlich",
         "Videos extrahiert. Neustart erforderlich.",
         "Video-Extraktion fehlgeschlagen.",
+        "HD-2D-Texturen geladen und aktiviert.",
+        "Download des HD-2D-Pakets fehlgeschlagen.",
         "Japan-ISO nicht im Ordner game/ gefunden.",
         "USA/EU-ISO nicht im Ordner game/ gefunden.",
         "Nicht belegt",
@@ -585,6 +638,14 @@ inline constexpr Strings kTables[6] = {
         "Rechter Stick Y",
         "Leertaste",
         "Taste ",
+        "Allgemein",
+        "Spiel",
+        "Reiter: Tab oder Klick",
+        "Standards wiederherstellen",
+        "Standards wiederherstellen?",
+        "Grafik und Spiel zurücksetzen und Videos von der Disc verwenden?",
+        "Standards wiederhergestellt.",
+        "Nicht alle Standards konnten wiederhergestellt werden.",
         {
             "A / Kreuz",          "B / Kreis",          "X / Viereck",        "Y / Dreieck",
             "LB / L1",            "RB / R1",            "LT / L2",            "RT / R2",
@@ -619,7 +680,8 @@ inline constexpr Strings kTables[6] = {
         "FOV: Predef.",
         "FOV: +",
         "Predef.",
-        "+50% (Consigliato)",
+        "+50%",
+        "Texture 2D HD",
         "Frequenza fotogrammi",
         "Illimitato",
         "Oltre 60 FPS è sperimentale. La logica resta a 60 Hz.",
@@ -627,7 +689,6 @@ inline constexpr Strings kTables[6] = {
         "VSync",
         "Modalità Turbo (+10%)",
         "Amicizia reciproca",
-        "Sì (Consigliato)",
         "Condivide guadagni e cali in entrambi i sensi (proxima missione).",
         "Salvataggio auto",
         "Salva in automatico dopo le missioni (vale anche dopo Game Over).",
@@ -650,12 +711,16 @@ inline constexpr Strings kTables[6] = {
         "Riavvio richiesto",
         "Estrazione filmati richiesta",
         "Estrazione filmati...",
+        "Scaricare pacchetto HD 2D?",
+        "Download pacchetto HD 2D...",
         "Cambiare versione?",
         "I progressi non salvati andranno persi.",
         "Riavviare per applicare la lingua? I dati non salvati si perdono.",
         "Riavviare per applicare le voci? I dati non salvati si perdono.",
         "I filmati JP richiedono ~3.0 GB estratti dall'ISO JP. Estrarre?",
         "I filmati EN richiedono ~2.7 GB estratti dall'ISO USA. Estrarre?",
+        "Attendere. Il gioco è in pausa fino al termine.",
+        "Consigliato solo oltre 720p (1080p/1440p/4K). L'arte 2D condivisa funziona su JP; il testo JP resta nativo (~1.3 GB). Scaricare?",
         "Attendere. Il gioco è in pausa fino al termine.",
         "Il giapponese installa/avvia Gundam Musou 2 (testo/voci/video JP). Salvataggi separati.",
         "Questa lingua installa/avvia Dynasty Warriors: Gundam 2. I salvataggi sono separati.",
@@ -688,6 +753,7 @@ inline constexpr Strings kTables[6] = {
         "Cambio risoluzione in corso.",
         "Impossibile salvare schermo intero.",
         "Impossibile salvare il FOV.",
+        "Impossibile salvare le texture HD 2D.",
         "Impossibile salvare gli FPS.",
         "Impossibile salvare il contatore FPS.",
         "Impossibile salvare VSync.",
@@ -704,6 +770,8 @@ inline constexpr Strings kTables[6] = {
         "ISO USA richiesto per estrarre filmati EN",
         "Filmati estratti. Riavvio richiesto.",
         "Estrazione filmati non riuscita.",
+        "Texture HD 2D scaricate e attivate.",
+        "Download delle texture HD 2D non riuscito.",
         "ISO giapponese non trovato in game/.",
         "ISO USA/EU non trovato in game/.",
         "Non assegnato",
@@ -719,6 +787,14 @@ inline constexpr Strings kTables[6] = {
         "Levetta des. Y",
         "Spazio",
         "Tasto ",
+        "Generali",
+        "Gioco",
+        "Schede: Tab o clic",
+        "Ripristina predefiniti",
+        "Ripristinare le impostazioni predefinite?",
+        "Ripristinare le impostazioni grafiche e di gioco e usare i filmati del disco?",
+        "Impostazioni predefinite ripristinate.",
+        "Impossibile ripristinare tutte le impostazioni.",
         {
             "A / Croce",          "B / Cerchio",        "X / Quadrato",       "Y / Triangolo",
             "LB / L1",            "RB / R1",            "LT / L2",            "RT / R2",
@@ -753,7 +829,8 @@ inline constexpr Strings kTables[6] = {
         "FOV: Predet.",
         "FOV: +",
         "Predet.",
-        "+50% (Recomendado)",
+        "+50%",
+        "Texturas 2D HD",
         "Frecuencia de imagen",
         "Sin límite",
         "Más de 60 FPS es experimental. La lógica sigue a 60 Hz.",
@@ -761,7 +838,6 @@ inline constexpr Strings kTables[6] = {
         "VSync",
         "Modo Turbo (+10%)",
         "Amistad recíproca",
-        "Sí (Recomendado)",
         "Refleja subidas y bajadas en ambos sentidos (próxima misión).",
         "Autoguardado",
         "Guarda automáticamente tras misiones (también tras Game Over).",
@@ -784,12 +860,16 @@ inline constexpr Strings kTables[6] = {
         "Reinicio necesario",
         "Extracción de videos",
         "Extrayendo videos...",
+        "¿Descargar paquete HD 2D?",
+        "Descargando paquete HD 2D...",
         "¿Cambiar de versión?",
         "Se perderá el progreso no guardado.",
         "¿Reiniciar para aplicar el idioma? Se perderá lo no guardado.",
         "¿Reiniciar para aplicar las voces? Se perderá lo no guardado.",
         "Los videos JP extraen ~3.0 GB del ISO JP. ¿Extraer ahora?",
         "Los videos EN extraen ~2.7 GB del ISO USA. ¿Extraer ahora?",
+        "Espera. El juego está en pausa hasta terminar.",
+        "Recomendado solo sobre 720p (1080p/1440p/4K). Arte 2D común en Japón; el texto JP sigue nativo (~1.3 GB). ¿Descargar?",
         "Espera. El juego está en pausa hasta terminar.",
         "El japonés instala/inicia Gundam Musou 2 (texto/voz/video JP). Partidas separadas.",
         "Este idioma instala/inicia Dynasty Warriors: Gundam 2. Las partidas guardadas van aparte.",
@@ -822,6 +902,7 @@ inline constexpr Strings kTables[6] = {
         "Cambio de resolución pendiente.",
         "No se pudo guardar pantalla completa.",
         "No se pudo guardar el FOV.",
+        "No se pudieron guardar las texturas HD 2D.",
         "No se pudieron guardar los FPS.",
         "No se pudo guardar contador FPS.",
         "No se pudo guardar VSync.",
@@ -838,6 +919,8 @@ inline constexpr Strings kTables[6] = {
         "ISO USA necesario para extraer videos EN",
         "Videos extraídos. Reinicio necesario.",
         "Error al extraer los videos.",
+        "Texturas HD 2D descargadas y activadas.",
+        "Error al descargar las texturas HD 2D.",
         "ISO japonés no encontrado en game/.",
         "ISO USA/EU no encontrado en game/.",
         "Sin asignar",
@@ -853,6 +936,14 @@ inline constexpr Strings kTables[6] = {
         "Stick der. Y",
         "Espacio",
         "Tecla ",
+        "General",
+        "Juego",
+        "Pestañas: Tab o clic",
+        "Restablecer valores",
+        "¿Restablecer los valores predeterminados?",
+        "¿Restablecer los ajustes gráficos y de juego y usar los vídeos del disco?",
+        "Valores predeterminados restablecidos.",
+        "No se pudieron restablecer todos los valores.",
         {
             "A / Cruz",           "B / Círculo",        "X / Cuadrado",       "Y / Triángulo",
             "LB / L1",            "RB / R1",            "LT / L2",            "RT / R2",
@@ -887,7 +978,8 @@ inline constexpr Strings kTables[6] = {
         "視野角: 標準",
         "視野角: +",
         "標準",
-        "+50% (おすすめ)",
+        "+50%",
+        "HD 2Dテクスチャ",
         "フレームレート",
         "無制限",
         "60 FPS超は実験的です。ゲーム進行は60 Hzで動作します。",
@@ -895,7 +987,6 @@ inline constexpr Strings kTables[6] = {
         "垂直同期",
         "ターボモード (+10%)",
         "双方向の友好度",
-        "ON (おすすめ)",
         "次のミッションから適用されます。",
         "オートセーブ",
         "ミッション終了時に自動保存（ゲームオーバー時にも適用）。",
@@ -918,12 +1009,16 @@ inline constexpr Strings kTables[6] = {
         "再起動が必要です",
         "ムービー展開が必要です",
         "ムービーを展開中...",
+        "HD 2Dダウンロード？",
+        "HD 2Dパックをダウンロード中...",
         "ゲームを切り替えますか？",
         "未保存のデータは失われます。",
         "新しい言語を適用するため再起動しますか？未保存のデータは失われます。",
         "新しい音声言語を適用するため再起動しますか？未保存のデータは失われます。",
         "日本語ムービーにはJP ISOから約3.0 GBの展開が必要です。展開しますか？",
         "英語ムービーにはUSA ISOから約2.7 GBの展開が必要です。展開しますか？",
+        "しばらくお待ちください。完了までゲームは一時停止します。",
+        "720p超（1080p/1440p/4K）でのみおすすめ。同じ2DアートはJPでも動作し、日本語だけのテキストはそのままです（約1.3 GB）。ダウンロード？",
         "しばらくお待ちください。完了までゲームは一時停止します。",
         "「ガンダム無双2」をインストールして起動。日本語テキスト・音声・ムービーで動作します。セーブデータは別管理です。",
         "この言語へ切替で「Dynasty Warriors: Gundam 2」をインストール／起動します。セーブデータは別管理です。",
@@ -956,6 +1051,7 @@ inline constexpr Strings kTables[6] = {
         "解像度を変更中です。",
         "フルスクリーン設定を保存できませんでした。",
         "視野角設定を保存できませんでした。",
+        "HD 2Dテクスチャ設定を保存できませんでした。",
         "FPS設定を保存できませんでした。",
         "FPS表示設定を保存できませんでした。",
         "垂直同期設定を保存できませんでした。",
@@ -972,6 +1068,8 @@ inline constexpr Strings kTables[6] = {
         "英語ムービー展開にはUSA ISOが必要です",
         "ムービー展開完了。適用するには再起動が必要です。",
         "ムービーの展開に失敗しました。",
+        "HD 2Dテクスチャのダウンロードが完了しました。",
+        "HD 2Dテクスチャのダウンロードに失敗しました。",
         "game/フォルダにJP ISOが見つかりません。",
         "game/フォルダにUSA/EU ISOが見つかりません。",
         "未設定",
@@ -987,6 +1085,14 @@ inline constexpr Strings kTables[6] = {
         "右スティック Y",
         "スペース",
         "キー ",
+        "ゲーム設定",
+        "ゲーム",
+        "タブ選択: Tab / クリック",
+        "初期設定に戻す",
+        "初期設定に戻しますか？",
+        "画面とゲームを標準設定に戻し、ディスクのムービーを使います。",
+        "設定を標準に戻しました。",
+        "設定を標準に戻せませんでした。",
         {
             "A / ×",            "B / ○",            "X / □",            "Y / △",
             "LB / L1",          "RB / R1",          "LT / L2",          "RT / R2",
@@ -1011,6 +1117,14 @@ inline std::string PromptStyleLabel(int lang, int style) {
   if (style == dwg2::prompts::kAuto) return s.prompt_auto;
   if (style == dwg2::prompts::kKeyboard) return s.prompt_keyboard;
   return dwg2::prompts::StyleName(style);
+}
+
+inline std::string FormatTabs(int lang, int style) {
+  const auto hint = Get(lang).tab_hint;
+  if (style == dwg2::prompts::kKeyboard) return hint;
+  const char* keys = dwg2::prompts::IsPlayStation(style) ? "R1 / R2" :
+                     style == dwg2::prompts::kSwitch ? "R / ZR" : "RB / RT";
+  return std::string(hint) + "   (" + keys + ")";
 }
 
 inline std::string FormatClose(int lang, int prompt_style) {

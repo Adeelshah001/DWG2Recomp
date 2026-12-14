@@ -1,0 +1,169 @@
+--- a/src/system/achievement_manager.cpp
++++ b/src/system/achievement_manager.cpp
+@@ -10,6 +10,9 @@
+  */
+ 
+ #include <rex/system/achievement_manager.h>
++#include <rex/system/kernel_state.h>
++#include <rex/system/user_module.h>
++#include <stdexcept>
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -228,34 +231,43 @@
+ 
+   bool migrated = false;
+   try {
+-    auto table = toml::parse_file(save_path.string());
++    std::ifstream input(save_path, std::ios::binary);
++    auto table = toml::parse(input);
+     std::lock_guard lock(mutex_);
+     if (const auto* unlocked = table["unlocked"].as_table()) {
+       for (const auto& [key, value] : *unlocked) {
+-        uint32_t id = static_cast<uint32_t>(std::stoul(std::string(key.str())));
+-        uint64_t filetime = 0;
+-        if (const auto* entry = value.as_table()) {
+-          filetime = static_cast<uint64_t>((*entry)["filetime"].value_or<int64_t>(0));
+-        }
+-        unlocked_achievements_.emplace(id, filetime != 0 ? filetime : CurrentFileTime());
++        std::string name(key.str());
++        size_t used = 0;
++        const auto id = std::stoull(name, &used);
++        const auto* entry = value.as_table();
++        if (!entry) throw std::runtime_error("invalid achievement");
++        auto time = (*entry)["filetime"].value<int64_t>();
++        if (!id || id > UINT32_MAX || used != name.size() || !time || *time < 0)
++          throw std::runtime_error("invalid achievement record");
++        // Zero means the career proves the award but has no unlock date.
++        unlocked_achievements_.emplace(uint32_t(id), uint64_t(*time));
+       }
+     } else if (const auto* unlocked = table["unlocked"].as_array()) {
+       migrated = true;
+       uint64_t now = CurrentFileTime();
+       for (const auto& node : *unlocked) {
+-        if (auto value = node.value<int64_t>()) {
+-          uint32_t id = static_cast<uint32_t>(*value);
+-          if (id != 0) {
+-            unlocked_achievements_.emplace(id, now);
+-          }
+-        }
++        auto id = node.value<int64_t>();
++        if (!id || *id <= 0 || *id > UINT32_MAX)
++          throw std::runtime_error("invalid legacy achievement");
++        unlocked_achievements_.emplace(uint32_t(*id), now);
+       }
++    } else {
++      throw std::runtime_error("missing unlock table");
+     }
+     if (!unlocked_achievements_.empty()) {
+       REXSYS_DEBUG("Loaded {} persisted unlocks from {}", unlocked_achievements_.size(),
+                    save_path.string());
+     }
+   } catch (const std::exception& error) {
++    // Never overwrite an unreadable history with a partial recovery.
++    std::lock_guard lock(mutex_);
++    unlocked_achievements_.clear();
++    unlock_save_path_.clear();
+     REXSYS_WARN("Failed to parse unlock save {}: {}", save_path.string(), error.what());
+     return;
+   }
+@@ -266,20 +278,8 @@
+   }
+ }
+ 
+-void AchievementManager::SaveUnlockState() const {
+-  std::lock_guard save_lock(save_mutex_);
+-
+-  std::filesystem::path save_path;
+-  std::unordered_map<uint32_t, uint64_t> unlocked;
+-  {
+-    std::lock_guard lock(mutex_);
+-    save_path = unlock_save_path_;
+-    unlocked = unlocked_achievements_;
+-  }
+-  if (save_path.empty()) {
+-    return;
+-  }
+-
++static bool WriteUnlocks(const std::filesystem::path& save_path,
++                         const std::unordered_map<uint32_t, uint64_t>& unlocked) {
+   std::error_code ec;
+   if (!save_path.parent_path().empty()) {
+     std::filesystem::create_directories(save_path.parent_path(), ec);
+@@ -287,7 +287,7 @@
+   if (ec) {
+     REXSYS_WARN("Achievement save: cannot create {}: {}", save_path.parent_path().string(),
+                 ec.message());
+-    return;
++    return false;
+   }
+ 
+   std::string content = "# Achievement unlock state - managed by ReXGlue runtime\n\n";
+@@ -301,17 +301,61 @@
+     std::ofstream file(temporary_path, std::ios::binary);
+     if (!file) {
+       REXSYS_WARN("Achievement save: cannot write {}", temporary_path.string());
+-      return;
++      return false;
+     }
+     file << content;
+-  }
+-
+-  std::filesystem::remove(save_path, ec);
+-  ec.clear();
++    file.close();
++    if (!file) {
++      REXSYS_WARN("Achievement save: incomplete write");
++      return false;
++    }
++  }
++
+   std::filesystem::rename(temporary_path, save_path, ec);
+   if (ec) {
+     REXSYS_WARN("Achievement save: rename failed: {}", ec.message());
+-  }
++    return false;
++  }
++  return true;
++}
++
++void AchievementManager::SaveUnlockState() const {
++  std::lock_guard save_lock(save_mutex_);
++
++  std::filesystem::path save_path;
++  std::unordered_map<uint32_t, uint64_t> unlocked;
++  {
++    std::lock_guard lock(mutex_);
++    save_path = unlock_save_path_;
++    unlocked = unlocked_achievements_;
++  }
++  if (save_path.empty()) {
++    return;
++  }
++
++  WriteUnlocks(save_path, unlocked);
++}
++
++int AchievementManager::Recover(uint32_t mask) {
++  std::lock_guard save_lock(save_mutex_);
++  std::lock_guard lock(mutex_);
++  if (unlock_save_path_.empty()) return -1;
++  auto next = unlocked_achievements_;
++  for (const auto& entry : achievements_) {
++    if (entry.id && entry.id <= 30 && (mask & (1u << (entry.id - 1))))
++      next.emplace(entry.id, 0);
++  }
++  const int added = int(next.size() - unlocked_achievements_.size());
++  if (!added) return 0;
++  if (!WriteUnlocks(unlock_save_path_, next)) return -1;
++  unlocked_achievements_.swap(next);
++  return added;
++}
++
++extern "C" __declspec(dllexport) int Dwg2RecoverAchievements(uint32_t title, uint32_t mask) {
++  auto* kernel = kernel_state();
++  if (!kernel || !kernel->GetExecutableModule() || kernel->title_id() != title) return -1;
++  return kernel->achievements().Recover(mask);
+ }
+ 
+ void AchievementManager::DispatchCallbacks(

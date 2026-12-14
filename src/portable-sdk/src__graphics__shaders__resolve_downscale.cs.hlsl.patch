@@ -1,0 +1,22 @@
+--- a/src/graphics/shaders/resolve_downscale.cs.hlsl
++++ b/src/graphics/shaders/resolve_downscale.cs.hlsl
+@@ -67,13 +67,15 @@
+   [branch] if (xe_downscale_half_pixel_offset != 0u && scale_xy > 1u) {
+     uint offset_x = xe_downscale_scale_x >> 1u;
+     uint offset_y = xe_downscale_scale_y >> 1u;
+-    block_sample_offset = offset_x + offset_y * xe_downscale_scale_x;
++    block_sample_offset = offset_x * xe_downscale_scale_y + offset_y;
+   }
+ 
+-  // Source offset: base of the scaled block plus offset within block
++  // Source offset: base of the scaled 16B (or 8B for 8bpp) group plus offset within group
++  uint group_size = (xe_downscale_pixel_size_log2 == 0u) ? 8u : 16u;
++  uint byte_in_tile = pixel_index * pixel_size;
+   uint src_offset = tile_index * tile_size_scaled +
+-                    pixel_index * pixel_size * scale_xy +
+-                    block_sample_offset * pixel_size;
++                    ((byte_in_tile / group_size) * scale_xy + block_sample_offset) * group_size +
++                    (byte_in_tile % group_size);
+ 
+   // Destination offset in 1x buffer
+   uint dst_offset = tile_index * tile_size_1x +

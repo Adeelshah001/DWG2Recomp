@@ -12,6 +12,8 @@
 #include <fstream>
 #include <thread>
 #include <rex/ui/window_sdl.h>
+#include <rex/audio/flags.h>
+#include <rex/audio/downmix.h>
 #include "prompt_control.h"
 extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
   dwg2::prompts::SeedConnectedController(style);
@@ -19,12 +21,14 @@ extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
 }
 #include "input_ui.h"
 #include "recomp_menu_state.h"
+#include "recomp_menu_audio.h"
 #include "build_version.h"
 #include "display_preferences.h"
 #include "resolution_control.h"
 #include "camera_control.h"
 #include "video_control.h"
 #include "fov_ui.h"
+#include "hd_texture_pack.h"
 #include "runtime_pause.h"
 #include <rex/chrono/clock.h>
 #include <rex/logging.h>
@@ -43,6 +47,9 @@ inline std::atomic<HWND> graphics_window{nullptr};
 inline std::atomic<int> graphics_scale{1},graphics_fullscreen{0},graphics_pending{0};
 inline std::atomic<bool> reciprocal_friendship{false};
 inline std::atomic<bool> autosave{true};
+inline std::atomic<bool> hd_2d_textures{false};
+inline std::atomic<int> hd_pack_reload_gen{0};
+inline std::atomic<bool> hd_pack_installed{false};
 extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==0)return graphics_scale.load();
   if(key==1)return dwg2::camera::percent.load();
@@ -62,6 +69,8 @@ extern "C" __declspec(dllexport) int Dwg2GraphicsValue(int key) {
   if(key==15)return dwg2::voice::EnGameAvailable()?1:0;
   if(key==16)return reciprocal_friendship.load()?1:0;
   if(key==17)return autosave.load()?1:0;
+  if(key==18)return hd_2d_textures.load()?1:0;
+  if(key==19)return hd_pack_reload_gen.load();
   return -1;
 }
 constexpr UINT kScale1 = 41011, kScale3 = 41013;
@@ -110,15 +119,26 @@ struct State {
   std::thread fmv_thread;
   bool fmv_was_paused = false;
   int fmv_target_lang = 0;
+  std::thread hd_dl_thread;
+  bool hd_dl_was_paused = false;
 };
 inline std::atomic<bool> g_fmv_extract_running{false};
 inline std::atomic<bool> g_fmv_extract_cancel{false};
+inline std::atomic<bool> g_hd_dl_running{false};
+inline std::atomic<bool> g_hd_dl_cancel{false};
 inline void JoinFmvExtractThread(State* s) {
   g_fmv_extract_cancel.store(true, std::memory_order_release);
   if (s && s->fmv_thread.joinable()) {
     s->fmv_thread.join();
   }
   g_fmv_extract_running.store(false, std::memory_order_release);
+}
+inline void JoinHdDownloadThread(State* s) {
+  g_hd_dl_cancel.store(true, std::memory_order_release);
+  if (s && s->hd_dl_thread.joinable()) {
+    s->hd_dl_thread.join();
+  }
+  g_hd_dl_running.store(false, std::memory_order_release);
 }
 // Poll the same standardized SDL devices as the game while its launcher prompt
 // owns foreground focus. No guest input mapping or audio state is changed.
@@ -229,6 +249,17 @@ inline bool ApplyFov(HWND hwnd,int value,bool show_error=true) {
   if(show_error)MessageBoxW(hwnd,L"The FOV setting could not be saved. The previous value is retained.",L"Field of view",MB_ICONERROR);
   return false;
 }
+inline bool ApplyHdTextures(HWND hwnd,rex::ui::WindowSDL* owner,bool enabled,bool show_error=true) {
+  if(dwg2::settings::Set("graphics","hd_2d_textures",int(enabled))) {
+    hd_2d_textures.store(enabled);
+    Sync(owner);
+    REXLOG_INFO("DWG2 hd_2d_textures set: {}",enabled);
+    return true;
+  }
+  if(show_error)MessageBoxW(hwnd,L"The HD 2D Textures setting could not be saved. The previous value is retained.",L"HD 2D Textures",MB_ICONERROR);
+  Sync(owner);
+  return false;
+}
 inline bool ApplyPrompts(HWND hwnd,rex::ui::WindowSDL* owner,int choice,bool hud,bool show_error=true) {
   if(choice<0||choice>dwg2::prompts::kMaxStyle)return false;
   if(!SavePrompts(choice,hud)){if(show_error)MessageBoxW(hwnd,L"Could not save prompt/display settings. Your previous settings are retained.",L"DWG2",MB_ICONERROR);return false;}
@@ -249,6 +280,33 @@ inline void RequestResolutionScale(HWND hwnd,State* s,int scale) {
   dwg2::resolution::error.store(0);
   dwg2::resolution::requested.store(scale);
   SetTimer(hwnd, kResolutionTimer, 50, nullptr);
+}
+
+inline std::string ResetMenuDefaults(HWND hwnd, State* s, int lang) {
+  const auto& text = dwg2::recomp_menu::l10n::Get(lang);
+  if (graphics_pending.load()) return text.toast_res_pending;
+  const bool already_720p = graphics_scale.load() == 1;
+  if (!dwg2::settings::ResetRecompOptions(SettingsPath(), already_720p)) return text.toast_reset_err;
+
+  dwg2::camera::percent.store(0);
+  dwg2::camera::SyncEditor(0);
+  hd_2d_textures.store(false);
+  dwg2::video::present_fps.store(dwg2::video::kDefaultFps);
+  dwg2::video::present_fps_initialized.store(true);
+  dwg2::video::fps_counter.store(false);
+  dwg2::video::vsync.store(false);
+  dwg2::video::turbo.store(false);
+  reciprocal_friendship.store(false);
+  autosave.store(false);
+  dwg2::voice::SetActiveFmvLanguage(dwg2::voice::BaseRegion());
+  Sync(s->owner);
+
+  // Save the new scale only after the renderer reports success.
+  if (!already_720p) {
+    RequestResolutionScale(hwnd, s, 1);
+    return text.toast_res_pending;
+  }
+  return text.toast_reset_ok;
 }
 #endif
 inline std::string RequestRestart(HWND hwnd, int lang = dwg2::recomp_menu::kLangEnglish) {
@@ -405,6 +463,71 @@ inline void CompleteFmvExtraction(HWND hwnd, State* s, bool saved_ok, bool extra
   }
   RequestRecompMenuPaint(s);
 }
+inline void RefreshHdPackInstalled() {
+  if (!hd_pack_installed.load()) {
+    hd_pack_installed.store(
+        dwg2::hd_pack::HasInstalledPack(dwg2::settings::Path().parent_path()));
+  }
+}
+inline std::string StartHdPackDownload(HWND hwnd, State* s) {
+  bool expected = false;
+  if(!g_hd_dl_running.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    return {};
+  }
+  if(s->hd_dl_thread.joinable())s->hd_dl_thread.join();
+  g_hd_dl_cancel.store(false, std::memory_order_release);
+  s->hd_dl_was_paused = dwg2::pause::Requested();
+  dwg2::pause::Set(true, rex::chrono::Clock::QueryHostTickCount());
+  Sync(s->owner);
+  dwg2::recomp_menu::BeginHdPackDownload();
+  RequestRecompMenuPaint(s);
+
+  const auto install_root = dwg2::settings::Path().parent_path();
+  s->hd_dl_thread = std::thread([hwnd, install_root]() {
+    ULONGLONG last_tick = 0;
+    int last_pct = -1;
+    auto progress_cb = [&](uint64_t done, uint64_t total) {
+      dwg2::recomp_menu::UpdateHdPackDownloadProgress(done, total);
+      const int pct = total > 0 ? int((done * 100ULL) / total) : 0;
+      const ULONGLONG now = GetTickCount64();
+      if(last_tick == 0 || (now - last_tick) >= 60 || pct != last_pct) {
+        last_tick = now;
+        last_pct = pct;
+        PostMessageW(hwnd, WM_APP + 0x21E, 0, 0);
+      }
+    };
+    const bool ok = dwg2::hd_pack::DownloadPack(install_root, progress_cb, &g_hd_dl_cancel);
+    const bool cancelled = g_hd_dl_cancel.load(std::memory_order_acquire);
+    if(!cancelled) {
+      PostMessageW(hwnd, WM_APP + 0x21F, ok ? 1 : 0, 0);
+    }
+    g_hd_dl_running.store(false, std::memory_order_release);
+  });
+  return {};
+}
+inline void CompleteHdPackDownload(HWND hwnd, State* s, bool ok) {
+  (void)hwnd;
+  if(s->hd_dl_thread.joinable())s->hd_dl_thread.join();
+  if(g_hd_dl_cancel.load(std::memory_order_acquire))return;
+  if(!s->hd_dl_was_paused)dwg2::pause::Set(false, rex::chrono::Clock::QueryHostTickCount());
+  Sync(s->owner);
+  const int cur_lang = active_language.load();
+  const auto& t = dwg2::recomp_menu::l10n::Get(cur_lang);
+  const ULONGLONG now_ms = GetTickCount64();
+  if(ok) {
+    const bool saved = dwg2::settings::Set("graphics", "hd_2d_textures", 1);
+    hd_pack_installed.store(true);
+    hd_2d_textures.store(true);
+    hd_pack_reload_gen.fetch_add(1, std::memory_order_acq_rel);
+    REXLOG_INFO("DWG2 hd_2d_textures set: true (downloaded, gen={})", hd_pack_reload_gen.load());
+    dwg2::recomp_menu::FinishHdPackDownload(
+        true, true, saved ? t.toast_hd_download_ok : t.toast_save_hd_err, now_ms);
+  } else {
+    dwg2::recomp_menu::FinishHdPackDownload(
+        false, hd_2d_textures.load(), t.toast_hd_download_err, now_ms);
+  }
+  RequestRecompMenuPaint(s);
+}
 inline std::string RequestCheckUpdates(int lang = dwg2::recomp_menu::kLangEnglish) {
   const auto& t = dwg2::recomp_menu::l10n::Get(lang);
   wchar_t name[128]{};DWORD length=GetEnvironmentVariableW(L"DWG2_UPDATE_EVENT",name,128);
@@ -422,12 +545,15 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   const int lang = active_language.load();
   const auto& t = dwg2::recomp_menu::l10n::Get(lang);
   dwg2::recomp_menu::Actions act;
+  act.achievements = dwg2::recomp_menu::RuntimeAchievements;
   act.restart=[hwnd,lang]{return RequestRestart(hwnd,lang);};
   act.toggle_pause=[s]{TogglePause(s);return std::string{};};
   act.quit_game=[hwnd]{PostMessageW(hwnd,WM_CLOSE,0,0);};
   act.set_fullscreen=[s,t](bool v){return ApplyFullscreen(s,v,false)?std::string{}:std::string(t.toast_save_fullscreen_err);};
   act.set_resolution=[hwnd,s,t](int scale){if(graphics_pending.load())return std::string(t.toast_res_pending);RequestResolutionScale(hwnd,s,scale);return std::string{};};
   act.set_fov=[hwnd,t](int v){return ApplyFov(hwnd,v,false)?std::string{}:std::string(t.toast_save_fov_err);};
+  act.set_hd_textures=[hwnd,s,t](bool on){return ApplyHdTextures(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_hd_err);};
+  act.download_and_enable_hd_textures=[hwnd,s]{return StartHdPackDownload(hwnd,s);};
   act.set_fps=[hwnd,s,t](int fps){return ApplyPresentFps(hwnd,s->owner,fps,false)?std::string{}:std::string(t.toast_save_fps_err);};
   act.set_fps_counter=[hwnd,s,t](bool on){return ApplyFpsCounter(hwnd,s->owner,on,false)?std::string{}:std::string(t.toast_save_fps_counter_err);};
   act.set_vsync=[hwnd,t](bool on){return ApplyVsync(hwnd,on,false)?std::string{}:std::string(t.toast_save_vsync_err);};
@@ -440,12 +566,19 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
   act.extract_and_apply_fmv=[hwnd,s](int new_fmv){return ExtractAndApplyFmv(hwnd,s,new_fmv);};
   act.apply_language=[hwnd](int new_lang){return ApplyLanguageAndRestart(hwnd,new_lang);};
   act.check_updates=[lang]{return RequestCheckUpdates(lang);};
+  act.reset_defaults=[hwnd,s,lang]{return ResetMenuDefaults(hwnd,s,lang);};
+  act.play_cue=[](dwg2::recomp_menu::MenuCue cue) {
+    dwg2::recomp_menu::audio::Play(static_cast<int>(cue),
+        REXCVAR_GET(audio_mute) ? 0.0f : rex::audio::GetOutputGain());
+  };
   act.save_controls=[t](const std::array<dwg2::input::Profile,3>& p){return dwg2::input::SavePlayerControls(p)?std::string{}:std::string(t.toast_save_err);};
   act.is_paused=[]{return dwg2::pause::Requested();};
   act.is_fullscreen=[s]{return s->owner->IsFullscreen();};
   act.resolution=[]{return graphics_scale.load();};
   act.resolution_pending=[]{return graphics_pending.load();};
   act.fov=[]{return dwg2::camera::percent.load();};
+  act.hd_textures=[]{return hd_2d_textures.load();};
+  act.hd_pack_available=[]{return hd_pack_installed.load();};
   act.fps=[]{return dwg2::video::present_fps.load();};
   act.fps_counter=[]{return dwg2::video::fps_counter.load();};
   act.vsync=[]{return dwg2::video::vsync.load();};
@@ -520,9 +653,11 @@ inline void PollRecompMenu(HWND hwnd,State* s) {
   const bool was_open=dwg2::recomp_menu::IsOpen();
   if(!was_open) {
     if(kb_toggle&&!s->prev_kb_menu_toggle) {
+      RefreshHdPackInstalled();
       dwg2::input::ObservePromptDevice(0x100000000ull,3,kb_raw);
       dwg2::recomp_menu::SetOpen(true,true);
     } else if(gp_open_trigger) {
+      RefreshHdPackInstalled();
       dwg2::input::ObservePromptDevice(trigger_gp_id,trigger_gp_style,trigger_gp_raw);
       dwg2::recomp_menu::SetOpen(true,true);
     }
@@ -538,6 +673,7 @@ inline void PollRecompMenu(HWND hwnd,State* s) {
   }
   s->prev_kb_menu_toggle=kb_toggle;
   const bool now_open=dwg2::recomp_menu::IsOpen();
+  if (!was_open && now_open) dwg2::recomp_menu::audio::Preload(SettingsPath().parent_path());
   if(!now_open&&GetCapture()==hwnd)ReleaseCapture();
   if(now_open||was_open||s->was_menu_open)RequestRecompMenuPaint(s);
 }
@@ -564,7 +700,9 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return 0;
   }
   if(msg==WM_APP+0x218) {
-    if(!g_fmv_extract_running.load(std::memory_order_acquire)) {
+    if(!g_fmv_extract_running.load(std::memory_order_acquire) &&
+       !g_hd_dl_running.load(std::memory_order_acquire)) {
+      if(!dwg2::recomp_menu::IsOpen())RefreshHdPackInstalled();
       dwg2::recomp_menu::Toggle();
       RequestRecompMenuPaint(s);
     }
@@ -575,7 +713,8 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return 0;
   }
   if(msg==WM_APP+0x21A) {
-    if(!g_fmv_extract_running.load(std::memory_order_acquire)) {
+    if(!g_fmv_extract_running.load(std::memory_order_acquire) &&
+       !g_hd_dl_running.load(std::memory_order_acquire)) {
       TogglePause(s);
       RequestRecompMenuPaint(s);
     }
@@ -593,11 +732,20 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     CompleteFmvExtraction(hwnd,s,wp!=0,lp!=0);
     return 0;
   }
+  if(msg==WM_APP+0x21E) {
+    RequestRecompMenuPaint(s);
+    return 0;
+  }
+  if(msg==WM_APP+0x21F) {
+    CompleteHdPackDownload(hwnd,s,wp!=0);
+    return 0;
+  }
   if(msg==WM_SIZE)dwg2::recomp_menu::InvalidateHitRects();
   if(msg==WM_CAPTURECHANGED)dwg2::recomp_menu::HandleMouseUp();
   if(dwg2::recomp_menu::IsOpen()&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP||msg==WM_MOUSEWHEEL)) {
     if(msg==WM_MOUSEWHEEL) {
-      dwg2::recomp_menu::HandleMouseWheel(float(static_cast<short>(HIWORD(wp)))/120.0f);
+      dwg2::recomp_menu::HandleMouseWheel(float(static_cast<short>(HIWORD(wp)))/120.0f,
+                                          BuildMenuActions(hwnd,s));
       RequestRecompMenuPaint(s);
       return 0;
     }
@@ -659,6 +807,7 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
   }
   if(msg==WM_CLOSE) {
     g_fmv_extract_cancel.store(true,std::memory_order_release);
+    g_hd_dl_cancel.store(true,std::memory_order_release);
     dwg2::pause::Shutdown(rex::chrono::Clock::QueryHostTickCount());
   }
   if (msg == WM_SYSKEYDOWN && wp == VK_RETURN && !(lp & (1LL << 30))) {
@@ -666,7 +815,9 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
   }
   if (msg == WM_NCDESTROY) {
     JoinFmvExtractThread(s);
+    JoinHdDownloadThread(s);
     dwg2::recomp_menu::SetOpen(false);
+    dwg2::recomp_menu::audio::Stop();
     graphics_window.store(nullptr);graphics_pending.store(0);
     if(s->update_background)SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,s->update_had_background?s->update_previous_background.c_str():nullptr);
     KillTimer(hwnd, kNativePump);
@@ -733,8 +884,13 @@ inline void Install(rex::ui::WindowSDL* owner, SDL_Window* sdl) {
    }}
   Sync(owner);
   {int scale=dwg2::settings::Integer(preferences,"graphics","resolution_scale",1,1,3);if(scale<1||scale>3)scale=1;graphics_scale.store(scale);}
+  {const bool hd_req=dwg2::settings::Integer(preferences,"graphics","hd_2d_textures",0,0,1)!=0;
+   const bool hd_avail=dwg2::hd_pack::HasInstalledPack(dwg2::settings::Path().parent_path());
+   hd_pack_installed.store(hd_avail);
+   hd_2d_textures.store(hd_req&&hd_avail);
+   dwg2::recomp_menu::SetHdPackState(hd_2d_textures.load(),hd_avail);}
   if(!dwg2::input::Load())MessageBoxW(hwnd,L"settings.ini could not be read. Default mappings are active; the file is preserved until you save new mappings.",L"Controls",MB_ICONWARNING);
-  REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} vsync={} fps={} fps_counter={} turbo={} reciprocal_friendship={} autosave={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),reciprocal_friendship.load(),autosave.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
+  REXLOG_INFO("DWG2 settings.ini loaded: lang={} base={} voice={} alt_voice={} fmv={} alt_fmv={} scale={} fov={} hd_2d={} vsync={} fps={} fps_counter={} turbo={} reciprocal_friendship={} autosave={} prompts={} hud_correction={}",active_language.load(),dwg2::voice::BaseRegion(),dwg2::voice::ActiveLanguage(),dwg2::voice::AltVoiceAvailable(),dwg2::voice::ActiveFmvLanguage(),dwg2::voice::AltFmvExtracted(),graphics_scale.load(),dwg2::camera::percent.load(),hd_2d_textures.load(),dwg2::video::vsync.load(),dwg2::video::present_fps.load(),dwg2::video::fps_counter.load(),dwg2::video::turbo.load(),reciprocal_friendship.load(),autosave.load(),dwg2::prompts::choice.load(),dwg2::prompts::hud_correction.load());
 }
 #endif
 }  // namespace dwg2::controls

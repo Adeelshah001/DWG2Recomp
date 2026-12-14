@@ -36,4 +36,16 @@ inline int Integer(const Document& doc,const char* section,const char* key,int f
 struct Lock {HANDLE handle=nullptr;bool held=false;explicit Lock(const std::filesystem::path& path){auto name=std::filesystem::absolute(path).lexically_normal().wstring();unsigned long long hash=14695981039346656037ull;for(wchar_t c:name){hash^=static_cast<unsigned short>(std::towlower(c));hash*=1099511628211ull;}name=L"Local\\DWG2Settings_"+std::to_wstring(hash);handle=CreateMutexW(nullptr,FALSE,name.c_str());if(handle){auto r=WaitForSingleObject(handle,5000);held=r==WAIT_OBJECT_0||r==WAIT_ABANDONED;}}~Lock(){if(held)ReleaseMutex(handle);if(handle)CloseHandle(handle);}};
 inline bool Update(const std::filesystem::path& path,const std::map<std::string,std::string>& changes){Lock lock(path);if(!lock.held)return false;Document doc;if(!Read(path,doc))return false;for(auto&[key,value]:changes){auto slash=key.find('/');if(slash==key.npos)return false;doc.Set(key.substr(0,slash),key.substr(slash+1),value);}auto temp=path;temp+=L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";{std::ofstream out(temp,std::ios::binary|std::ios::trunc);out<<doc.Text();out.flush();if(!out){std::error_code ec;std::filesystem::remove(temp,ec);return false;}}if(MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;std::error_code ec;std::filesystem::remove(temp,ec);return false;}
 inline bool Set(const char* section,const char* key,int value){return Update(Path(),{{std::string(section)+"/"+key,std::to_string(value)}});}
+
+inline bool ResetRecompOptions(const std::filesystem::path& path, bool save_scale) {
+ std::map<std::string,std::string> changes{
+     {"camera/fov_percent", "0"}, {"graphics/hd_2d_textures", "0"},
+     {"video/presentation_fps", "60"}, {"video/fps_counter", "0"},
+     {"video/vsync", "0"}, {"video/turbo", "0"},
+     {"general/reciprocal_friendship", "0"}, {"general/autosave", "0"},
+     {"general/fmv_language", "-1"},
+ };
+ if (save_scale) changes.emplace("graphics/resolution_scale", "1");
+ return Update(path, changes);
+}
 }

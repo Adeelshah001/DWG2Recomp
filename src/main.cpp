@@ -214,6 +214,7 @@ extern "C" void DWG2_SUB_CTRL_NINE_WAY(PPCContext&,uint8_t*);
 static void Dwg2ResetAffinityTracker();
 #include "title_quit.inc"
 #include "startup_load.h"
+#include "achievement_recovery.h"
 #include "startup_notice_policy.h"
 #include "automatic_save.h"
 extern "C" void DWG2_IMP_SAVE_LOAD_CTRL(PPCContext&,uint8_t*);
@@ -252,6 +253,42 @@ extern "C" void DWG2_SUB_RESULTS_SAVE_PROMPT(PPCContext& ctx,uint8_t* base) {
   }
   DWG2_IMP_RESULTS_SAVE_PROMPT(ctx,base);
 }
+extern "C" void DWG2_SUB_CHECK_ACHIEVEMENTS(PPCContext&,uint8_t*);
+extern "C" __declspec(dllimport) int Dwg2RecoverAchievements(uint32_t title,uint32_t mask);
+
+static void RecoverLoadedAchievements(const PPCContext& ctx,uint8_t* base,uint32_t object) {
+  const auto slot=REX_LOAD_U32(object+kSaveCtrlSlotOff);
+  dwg2::startup::LoadSnapshot s;
+  s.buffer=REX_LOAD_U32(object+kSaveCtrlBufferOff);
+  if(slot>=5||!s.buffer||uint64_t(s.buffer)+0x334000>0x100000000ULL)return;
+  s.magic=REX_LOAD_U32(s.buffer);s.count=REX_LOAD_U32(s.buffer+4);
+  s.stride=REX_LOAD_U32(s.buffer+8);s.occupied=REX_LOAD_U32(s.buffer+12);
+  const uint32_t entry=s.buffer+16+slot*0xA4000;
+  s.slot_type=REX_LOAD_U32(entry);s.data_offset=REX_LOAD_U32(entry+20);
+  s.interim_offset=REX_LOAD_U32(entry+24);
+  if(!dwg2::startup::ValidSlot(s,slot))return;
+  const auto allowed=dwg2::recovery::EligibleMask(
+      [&](uint32_t p){return REX_LOAD_U32(p);},
+      [&](uint32_t p){return __builtin_bswap16(*reinterpret_cast<volatile uint16_t*>(base+p));});
+  if(!allowed||ctx.r1.u32<4096){
+    REXLOG_WARN("DWG2 recovery: skipped uninitialized career tables for slot {}",slot+1);
+    return;
+  }
+  // Use the game's read-only checker in a separate guest frame. Keep its
+  // 30 words clear of the caller's register saves and the ABI argument area.
+  PPCContext check=ctx;
+  check.r1.u64=ctx.r1.u32-384;
+  const uint32_t flags=check.r1.u32+128;
+  check.r3.u64=flags;
+  DWG2_SUB_CHECK_ACHIEVEMENTS(check,base);
+  uint32_t mask=0;
+  for(unsigned i=0;i<dwg2::addrs::kLocalAwardCount;++i)
+    if(REX_LOAD_U32(flags+4*i))mask|=1u<<i;
+  mask&=allowed;
+  const int restored=mask?Dwg2RecoverAchievements(dwg2::addrs::kCareerTitle,mask):0;
+  REXLOG_INFO("DWG2 recovery: slot={}, eligible={}, restored={}",slot+1,std::popcount(mask),restored);
+}
+
 extern "C" void DWG2_SUB_SAVE_LOAD_CTRL(PPCContext& ctx,uint8_t* base) {
   const uint32_t object=ctx.r3.u32,caller=uint32_t(ctx.lr);
   static thread_local uint32_t mission_save_object=0;
@@ -304,7 +341,13 @@ extern "C" void DWG2_SUB_SAVE_LOAD_CTRL(PPCContext& ctx,uint8_t* base) {
       REX_LOAD_U32(object+kSaveCtrlModeOff)==0&&REX_LOAD_U32(object+kSaveCtrlStateOff)==7&&REX_LOAD_U32(object+kSaveCtrlSlotOff)==0;
   if(!saving_mission_slot&&(mission_caller||mission_save_object==object))mission_save_object=0;
   if(object&&REX_LOAD_U32(object+kSaveCtrlModeOff)==2)Dwg2ResetAffinityTracker();
+  const bool loading=object&&dwg2::recovery::Loading(REX_LOAD_U32(object+kSaveCtrlModeOff),
+      REX_LOAD_U32(object+kSaveCtrlStateOff),REX_LOAD_U32(object+kSaveCtrlBufferOff+8),
+      REX_LOAD_U32(object+kSaveCtrlResultOff));
   DWG2_IMP_SAVE_LOAD_CTRL(ctx,base);
+  if(loading&&dwg2::recovery::Applied(REX_LOAD_U32(object+kSaveCtrlStateOff),
+                                     REX_LOAD_U32(object+kSaveCtrlResultOff)))
+    RecoverLoadedAchievements(ctx,base,object);
   if(saving_mission_slot) {
     const uint32_t state=REX_LOAD_U32(object+kSaveCtrlStateOff);
     if(state!=7) {

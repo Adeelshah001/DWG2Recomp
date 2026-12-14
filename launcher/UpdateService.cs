@@ -132,6 +132,7 @@ internal sealed class UpdateService : IDisposable {
                 else {
                     ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
                     ShowCompletedUpdate();
+                    if(stopped)return;
                     string metadata=null;
                     if(manual)RunProgress("Checking for updates",delegate(Action<string,long,long> report) {report("Checking GitHub for a newer release...",0,0);metadata=Metadata();});
                     else metadata=Metadata();
@@ -155,6 +156,10 @@ internal sealed class UpdateService : IDisposable {
     }
     [DllImport("user32.dll")]static extern bool EnableWindow(IntPtr window,bool enabled);
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr window,int command);
     IntPtr GameWindow() {
         lock(gameGate)try {if(game==null||game.HasExited)return IntPtr.Zero;game.Refresh();return game.MainWindowHandle;}
         catch(InvalidOperationException){return IntPtr.Zero;}
@@ -172,10 +177,23 @@ internal sealed class UpdateService : IDisposable {
         };
         var timer=new System.Windows.Forms.Timer{Interval=150};timer.Tick+=delegate {attach();};
         EventHandler shown=delegate {attach();prompt.BringToFront();prompt.Activate();timer.Start();};
-        prompt.TopMost=true;prompt.Shown+=shown;
+        FormClosedEventHandler closed=delegate {
+            timer.Stop();
+            // Return focus while the dialog still owns the foreground. A silent check,
+            // a transfer between prompts or an Alt+Tab must not activate the game.
+            if(stopped||owner==IntPtr.Zero||!disabled.Contains(owner)||GameWindow()!=owner)return;
+            bool returnFocus=prompt is UpdatePrompt&&prompt.DialogResult!=DialogResult.Yes&&
+                             prompt.IsHandleCreated&&GetForegroundWindow()==prompt.Handle;
+            EnableWindow(owner,true);
+            disabled.Remove(owner);
+            if(!returnFocus)return;
+            if(IsIconic(owner))ShowWindowAsync(owner,9); // SW_RESTORE
+            Log(SetForegroundWindow(owner)?"Game focus restored.":"Game focus request declined by Windows.");
+        };
+        prompt.TopMost=true;prompt.Shown+=shown;prompt.FormClosed+=closed;
         Log("Update popup input capture enabled.");
         try {return prompt.ShowDialog();}
-        finally {timer.Stop();timer.Dispose();prompt.Shown-=shown;foreach(IntPtr window in disabled)EnableWindow(window,true);modal.Reset();Log("Update popup input capture released; native input waits for neutral.");}
+        finally {timer.Stop();timer.Dispose();prompt.Shown-=shown;prompt.FormClosed-=closed;foreach(IntPtr window in disabled)EnableWindow(window,true);modal.Reset();Log("Update popup input capture released; native input waits for neutral.");}
     }
     void ShowInformation(string title,string message) {
         using(var prompt=UpdatePrompt.Information(title,message))ShowPrompt(prompt);
@@ -191,6 +209,10 @@ internal sealed class UpdateService : IDisposable {
         var state=new JavaScriptSerializer().DeserializeObject(original) as Dictionary<string,object>;
         string version=state==null?null:StringValue(state,"version");
         if(version==null||VersionNumber(version)<0)throw new InvalidDataException("Invalid update completion version.");
+        // The update worker starts before the new game. Wait here, off the launch
+        // thread, so the completion dialog has a real game window to return to.
+        for(int i=0;i<100&&!stopped&&GameWindow()==IntPtr.Zero;i++)Thread.Sleep(100);
+        if(stopped)return;
         ShowInformation("Launcher updated","The launcher was updated to "+version+".\n\nYour game files, saves and settings were kept. Any required game preparation is shown separately.");
         if(File.Exists(receipt)&&File.ReadAllText(receipt)==original)File.Delete(receipt);
     }

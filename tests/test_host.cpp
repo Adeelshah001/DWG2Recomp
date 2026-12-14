@@ -1,10 +1,22 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <assert.h>
+#include <intrin.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+namespace dwg2_zstd {
+#include "zstddeclib.inc"
+}  // namespace dwg2_zstd
 #include "automatic_save.h"
 #include "camera_control.h"
 #include "camera_refresh.h"
 #include "fov_effects.h"
+#include "hd_texture_pack.h"
 #include "region_addrs.h"
 #include "game_ui_assets.h"
 #include "input_config.h"
@@ -27,6 +39,7 @@
 #include "recomp_menu_layout.h"
 #include "runtime_pause.h"
 #include "startup_load.h"
+#include "achievement_recovery.h"
 #include "video_control.h"
 #include "voice_control.h"
 #define DWG2_WINDOW_CONTROLS_LANGUAGE_ONLY 1
@@ -204,6 +217,39 @@ int main() {
     ls.occupied = 1;
     ls.data_offset = 64;
     CHECK(dwg2::startup::CanLoadFirstSlot(ls));
+    ls.slot_type = dwg2::addrs::kInterimSlotType;
+    CHECK(!dwg2::startup::CanLoadFirstSlot(ls));
+    ls.interim_offset = 250880;
+    CHECK(dwg2::startup::CanLoadFirstSlot(ls));
+    ls.occupied = 16;
+    CHECK(!dwg2::startup::ValidSlot(ls, 0) && dwg2::startup::ValidSlot(ls, 4));
+    CHECK(!dwg2::startup::ValidSlot(ls, 5));
+    using namespace dwg2::recovery;
+    CHECK(Loading(1,7,0,0) && Loading(2,7,0,0));
+    CHECK(!Loading(0,7,0,0) && !Loading(1,7,1,0) && !Loading(1,7,0,2));
+    CHECK(!Loading(2,5,0,0) && !Loading(2,8,0,2));
+    CHECK(Applied(8,2) && !Applied(8,1) && !Applied(7,2) && !Applied(0,0));
+    const auto& tables = dwg2::addrs::kCareerTables;
+    unsigned metadata = 80, index = 78, story = 382, size = 1;
+    auto eligible = [&] {
+      return EligibleMask([&](uint32_t p) -> unsigned {
+        if (p == tables.counts+4) return metadata;
+        if (p == tables.counts+8) return 66;
+        if (p == tables.counts+24) return 560;
+        if (p >= tables.story_indices && p < tables.story_indices+160) return story;
+        return 72;
+      }, [&](uint32_t p) {return p >= tables.gallery && p < tables.gallery+8 ? size : index;});
+    };
+    const auto full = dwg2::addrs::kCareerTitle == 0x4E4D07FB ? 0x3fffffffu : 0x7ffffffu;
+    CHECK(eligible() == full);
+    size = 0;
+    CHECK(eligible() == (full & ~0x3c000u));
+    metadata = 0;
+    CHECK(eligible() == (full & ~0x83c000u));
+    index = 0xffff;
+    CHECK(!eligible());
+    index = 0; story = 560;
+    CHECK(!eligible());
 
     dwg2::saving::Snapshot ss{};
     ss.caller = dwg2::addrs::kMissionSaveCaller;
@@ -479,6 +525,39 @@ int main() {
       CHECK(has_nonzero_alpha(buf_xb, 1024, 381, 291, 28, 27));   // A received LB
       CHECK(!has_nonzero_alpha(buf_xb, 1024, 901, 81, 28, 27));   // Unbound X cleared
     }
+
+    // PromptPacks 4x scaling (scale=4) for HD 2D sheets (kinds 2, 3, and 4).
+    {
+      std::vector<uint8_t> hd_k2(size_t(2048) * 1024 * 4, 0);
+      hd_k2[(size_t(150 * 4) * 2048 + 10 * 4) * 4 + 3] = 200;
+      CHECK(dwg2::prompt_packs::ApplyPromptAtlas(
+          hd_k2, 2048, 1024, 2, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, remap_gp, 4));
+      CHECK(hd_k2[(size_t(150 * 4) * 2048 + 10 * 4) * 4 + 3] == 200);
+      // 4x slot {72,72,72,72} -> {288,288,288,288}; check outer quadrant beyond 1x size.
+      CHECK(has_nonzero_alpha(hd_k2, 2048, 288 + 144, 288 + 144, 72, 72));
+      CHECK(!has_nonzero_alpha(hd_k2, 2048, 396 * 4, 0, 72 * 4, 72 * 4)); // Unbound X cleared at 4x
+
+      std::vector<uint8_t> hd_k3(size_t(4096) * 2048 * 4, 0);
+      CHECK(dwg2::prompt_packs::ApplyPromptAtlas(
+          hd_k3, 4096, 2048, 3, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, def_gp, 4));
+      // Action slot Start {422,177,53,27} -> {1688,708,212,108} and static slot {986,0,26,28} -> {3944,0,104,112}.
+      CHECK(has_nonzero_alpha(hd_k3, 4096, 422 * 4 + 106, 177 * 4 + 54, 53, 27));
+      CHECK(has_nonzero_alpha(hd_k3, 4096, 986 * 4 + 52, 56, 26, 28));
+
+      std::vector<uint8_t> hd_k4(size_t(4096) * 2048 * 4, 0);
+      CHECK(dwg2::prompt_packs::ApplyPromptAtlas(
+          hd_k4, 4096, 2048, 4, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, def_gp, 4));
+      // Shoulders {688,170,44,27} -> {2752,680,176,108} and {148,208,44,27} -> {592,832,176,108}.
+      CHECK(has_nonzero_alpha(hd_k4, 4096, 688 * 4 + 88, 170 * 4 + 54, 44, 27));
+      CHECK(has_nonzero_alpha(hd_k4, 4096, 148 * 4 + 88, 208 * 4 + 54, 44, 27));
+
+      // Dimension/scale mismatch must reject cleanly.
+      std::vector<uint8_t> bad_k2(size_t(512) * 256 * 4, 0);
+      CHECK(!dwg2::prompt_packs::ApplyPromptAtlas(
+          bad_k2, 512, 256, 2, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, def_gp, 4));
+      CHECK(!dwg2::prompt_packs::ApplyPromptAtlas(
+          bad_k2, 512, 256, 2, dwg2::prompts::kPs5, decode_png, {}, def_kb, def_kb_alt, def_gp, 0));
+    }
   }
 #endif
 
@@ -572,9 +651,13 @@ int main() {
     std::filesystem::remove(missing, ec);
     const auto fb_missing = dwg2::ui_assets::LoadPack(missing);
     CHECK(!fb_missing.from_game_data);
-    for (int t = 0; t < dwg2::ui_assets::kTexCount; ++t) {
+    // The six optional Options controls use text and geometry if their images are absent.
+    for (int t = 0; t <= dwg2::ui_assets::kTexWhite; ++t) {
       CHECK(fb_missing.textures[t].width > 0 && fb_missing.textures[t].height > 0);
       CHECK(!fb_missing.textures[t].rgba.empty());
+    }
+    for (int t = dwg2::ui_assets::kTexGaugeSlot; t < dwg2::ui_assets::kTexCount; ++t) {
+      CHECK(fb_missing.textures[t].rgba.empty());
     }
     CHECK(fb_missing.ascii_glyphs[' '].valid && fb_missing.ascii_glyphs[' '].advance == 10);
     CHECK(fb_missing.ascii_glyphs['0'].valid && fb_missing.ascii_glyphs['0'].cell_x == 0 &&
@@ -678,29 +761,45 @@ int main() {
     CHECK((cust[2].bind[dwg2::input::RecompMenu] == dwg2::input::Binding{2, 8, 1, 0}));
   }
 
-  // recomp_menu_state: open/close, 12-item nav, actions, quit modal, controls wizard, mouse hit-test.
+  // Recomp Menu tab navigation, actions, confirmation, controls, and mouse hit-testing.
   {
+    using dwg2::recomp_menu::MainTab;
+    using dwg2::recomp_menu::MenuCue;
     const std::array<dwg2::input::Profile, 3> saved_profiles = {
         dwg2::input::Get(0), dwg2::input::Get(1), dwg2::input::Get(2)};
-    bool m_paused = false, m_full = false, m_fps_cnt = false, m_vsync = false, m_turbo = false,
-         m_recip = false, m_autosave = true, m_quit = false, m_jp_avail = false,
-         m_alt_fmv_extracted = false, m_extract_should_fail = false, m_jp_game_avail = false,
-         m_en_game_avail = true;
+    bool m_paused = false, m_full = false, m_hd_textures = false, m_hd_pack_avail = false,
+         m_fps_cnt = false, m_vsync = false, m_turbo = false, m_recip = false,
+         m_autosave = true, m_quit = false, m_jp_avail = false, m_alt_fmv_extracted = false,
+         m_extract_should_fail = false, m_jp_game_avail = false, m_en_game_avail = true;
     int m_res = 1, m_fov = 0, m_fps = 60, m_prompts = 0, m_base_region = 0, m_voice = 0,
         m_fmv = 0, m_lang = 1, m_save_calls = 0, m_restarts = 0, m_voice_restarts = 0,
         m_fmv_live_calls = 0, m_fmv_extract_calls = 0, m_lang_restarts = 0,
-        m_update_checks = 0, m_turbo_set_calls = 0, m_recip_set_calls = 0,
-        m_autosave_set_calls = 0;
+        m_update_checks = 0, m_hd_set_calls = 0, m_hd_dl_calls = 0, m_turbo_set_calls = 0,
+        m_recip_set_calls = 0, m_autosave_set_calls = 0, m_reset_calls = 0;
     std::string m_extract_toast_override;
+    std::vector<MenuCue> cues;
 
     dwg2::recomp_menu::Actions act{};
     act.restart = [&]() -> std::string { ++m_restarts; return "Restart unavailable."; };
+    act.reset_defaults = [&]() -> std::string { ++m_reset_calls; return "Defaults applied."; };
     act.check_updates = [&]() -> std::string { ++m_update_checks; return "Checking for updates..."; };
+    act.play_cue = [&](MenuCue cue) { cues.push_back(cue); };
     act.toggle_pause = [&]() -> std::string { m_paused = !m_paused; return {}; };
     act.quit_game = [&]() { m_quit = true; };
     act.set_fullscreen = [&](bool v) -> std::string { m_full = v; return {}; };
     act.set_resolution = [&](int r) -> std::string { m_res = r; return {}; };
     act.set_fov = [&](int f) -> std::string { m_fov = f; return {}; };
+    act.set_hd_textures = [&](bool v) -> std::string {
+      ++m_hd_set_calls;
+      m_hd_textures = v;
+      return {};
+    };
+    act.download_and_enable_hd_textures = [&]() -> std::string {
+      ++m_hd_dl_calls;
+      m_hd_pack_avail = true;
+      m_hd_textures = true;
+      return dwg2::recomp_menu::l10n::Get(m_lang).toast_hd_download_ok;
+    };
     act.set_fps = [&](int f) -> std::string { m_fps = f; return {}; };
     act.set_fps_counter = [&](bool v) -> std::string { m_fps_cnt = v; return {}; };
     act.set_vsync = [&](bool v) -> std::string { m_vsync = v; return {}; };
@@ -749,6 +848,8 @@ int main() {
     act.is_fullscreen = [&]() { return m_full; };
     act.resolution = [&]() { return m_res; };
     act.fov = [&]() { return m_fov; };
+    act.hd_textures = [&]() { return m_hd_textures; };
+    act.hd_pack_available = [&]() { return m_hd_pack_avail; };
     act.fps = [&]() { return m_fps; };
     act.fps_counter = [&]() { return m_fps_cnt; };
     act.vsync = [&]() { return m_vsync; };
@@ -766,14 +867,59 @@ int main() {
     act.jp_game_available = [&]() { return m_jp_game_avail; };
     act.en_game_available = [&]() { return m_en_game_avail; };
 
-    CHECK(dwg2::recomp_menu::kMainItemCount == 18);
-    CHECK(dwg2::recomp_menu::kMainRowCount == 16);
-    CHECK(dwg2::recomp_menu::MaxMainScroll() == 8);
+    CHECK(dwg2::recomp_menu::kMainItemCount == 22);
+    struct TestAwards {
+      struct Item { uint32_t id; std::string label, description, unachieved_description; int gamerscore; };
+      std::vector<Item> loaded_achievements() const {
+        std::vector<Item> items;
+        for (unsigned i = 1; i <= 30; ++i)
+          items.push_back({i, std::to_string(i), "Earned", "Keep\ngoing", 10});
+        return items;
+      }
+      bool IsAchievementUnlocked(unsigned id) const { return id == 2 || id == 7 || id == 9; }
+      uint64_t GetAchievementUnlockTime(unsigned id) const { return id == 2 ? 100 : 200; }
+    } awards;
+    act.achievements = [&](int, bool recent) {
+      return std::make_shared<dwg2::recomp_menu::AchievementList>(
+          dwg2::recomp_menu::ReadAchievements(awards, recent));
+    };
+    {
+      using namespace dwg2::recomp_menu;
+      for (bool jp : {false, true}) {
+        auto& a = jp ? dwg2::addrs::kJapaneseGoals : dwg2::addrs::kWesternGoals;
+        auto read = [&](uint32_t address, size_t size) {
+          std::vector<uint8_t> b(size);
+          if (address == a.counts) {
+            b[3]=40; b[11]=66; b[26]=1; b[27]=127;
+          } else if (address == a.official) b[6]=4;
+          else if (address == a.missions) { b[0]=4; b[32*84+83]=4; }
+          else if (address == a.totals) { b[2]=1; b[3]=3; b[2883]=150; }
+          else if (address == a.pilots) { b[34]=1; b[35]=21; b[63]=3; }
+          else if (address == a.suits) b[39]=129;
+          else if (address == a.gallery) { b[1]=3; b[16]=1; b[2]=255; }
+          return b;
+        };
+        auto goals = SampleGoals(jp ? 0x4E4D07FB : 0x4E4D0800, read);
+        CHECK(goals[2].current == 1 && goals[2].target == 6);
+        CHECK(goals[7].current == 1 && goals[8].current == 1);
+        CHECK(goals[10].current == 22 && goals[11].current == 259);
+        CHECK(goals[13].current == 100 && goals[14].current == 150);
+        CHECK(goals[15].current == 1 && !goals[16].target);
+        CHECK(goals[19].current == 2 && goals[22].current == 1 && goals[23].current == 1);
+        CHECK(goals[25].target == (jp ? 40 : 0));
+        CHECK(!SampleGoals(0,read)[2].target);
+        const auto all = ReadAchievements(awards, false, goals);
+        CHECK(all.size() == 30 && all[10].progress == 259 && !all[10].unlocked);
+        CHECK(all[0].description == "Keep going" && !all[0].unlocked);
+        CHECK(all[1].description == "Earned" && all[1].unlocked);
+      }
+    }
     dwg2::recomp_menu::SetOpen(false);
     CHECK(!dwg2::recomp_menu::IsOpen());
     dwg2::recomp_menu::Toggle(false);
     CHECK(dwg2::recomp_menu::IsOpen());
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kDisplay);
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
 
     uint64_t now = 100;
@@ -785,18 +931,36 @@ int main() {
       dwg2::recomp_menu::HandleKeyboard(dwg2::input::Raw{}, now, act);
       now += 20;
     };
+    auto gp_btn = [&](int button) {
+      dwg2::input::Raw raw{};
+      raw.buttons[button] = true;
+      dwg2::recomp_menu::HandleGamepad(raw, 2, now, act);
+      now += 20;
+      dwg2::recomp_menu::HandleGamepad({}, 2, now, act);
+      now += 20;
+    };
+    auto kb_focus = [&](int item, int direction = 40) {
+      for (int n = 0; n < dwg2::recomp_menu::kMainItemCount; ++n) {
+        if (dwg2::recomp_menu::Snapshot(act).focus == item) break;
+        kb_tap(direction);
+      }
+      return dwg2::recomp_menu::Snapshot(act).focus == item;
+    };
 
     kb_tap(13);  // Pause/Resume on left col (0)
     CHECK(m_paused && dwg2::recomp_menu::Snapshot(act).paused);
+    CHECK(cues == std::vector{MenuCue::kConfirm});
     kb_tap(13);
     CHECK(!m_paused && dwg2::recomp_menu::IsOpen());
     kb_tap(39);  // Pause -> Restart (middle col 1)
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kRestart);
+    CHECK(cues.back() == MenuCue::kMove);
     kb_tap(13);
     auto restart = dwg2::recomp_menu::Snapshot(act);
     CHECK(restart.view == dwg2::recomp_menu::View::kConfirmRestart && !restart.confirm_quit_yes);
     kb_tap(13);
     CHECK(m_restarts == 0 && dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    CHECK(cues.back() == MenuCue::kBack);
     kb_tap(13);
     kb_tap(27);
     CHECK(m_restarts == 0 && dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kRestart);
@@ -810,7 +974,30 @@ int main() {
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kQuitGame);
     kb_tap(39);  // Quit Game -> Pause (wrap right)
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
-    kb_tap(37);  // Pause -> Quit Game (wrap left)
+    kb_tap(37);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tabs_focused);
+    gp_btn(11);  // Up wraps to Achievements.
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kAchievements);
+    gp_btn(14);
+    CHECK(!dwg2::recomp_menu::Snapshot(act).tabs_focused);
+    kb_tap(39);
+    auto by_time = dwg2::recomp_menu::Snapshot(act);
+    CHECK(by_time.achievement_recent && by_time.achievements->size() == 30);
+    CHECK(by_time.achievements->at(0).name == "7" && by_time.achievements->at(1).name == "9");
+    CHECK(by_time.achievements->at(2).name == "2" && by_time.achievements->at(3).name == "1");
+    kb_tap(37); // Left adjusts sorting rather than changing focus.
+    CHECK(!dwg2::recomp_menu::Snapshot(act).tabs_focused);
+    CHECK(dwg2::recomp_menu::Snapshot(act).achievements->front().name == "1");
+    for (int i=0; i<30; ++i) gp_btn(12);
+    CHECK(dwg2::recomp_menu::Snapshot(act).achievement_cursor == 29);
+    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 24);
+    gp_btn(13);
+    gp_btn(12);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kDisplay);
+    gp_btn(0);
+    CHECK(!dwg2::recomp_menu::Snapshot(act).tabs_focused && !m_paused);
+    kb_tap(39);
+    kb_tap(39);
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kQuitGame);
     kb_tap(37);  // Quit Game -> Restart
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kRestart);
@@ -820,8 +1007,11 @@ int main() {
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFullscreen);
     kb_tap(38);  // Fullscreen -> Pause
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
-    kb_tap(37);  // Pause -> Quit Game
-    kb_tap(38);  // Quit Game -> Check for Updates (bottom row)
+    kb_tap(39);
+    kb_tap(39);  // Pause -> Restart -> Quit Game
+    kb_tap(38);  // Quit Game -> Reset Defaults (footer)
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kResetDefaults);
+    kb_tap(37);  // Reset Defaults -> Check for Updates
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kCheckUpdates);
     kb_tap(13);
     CHECK(m_update_checks == 1 && dwg2::recomp_menu::Snapshot(act).toast == "Checking for updates...");
@@ -831,42 +1021,37 @@ int main() {
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFullscreen);
     kb_tap(38);  // Fullscreen -> Pause
     kb_tap(39);  // Pause -> Restart
-    kb_tap(38);  // Restart -> Check for Updates
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kCheckUpdates);
-    kb_tap(40);  // Check for Updates -> Pause
-    kb_tap(38);  // Pause -> Check for Updates (wrap up)
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kCheckUpdates);
-    kb_tap(40);  // Back to Pause
-
-    // Walk all 12 main rows (Pause, Fullscreen..CheckUpdates) and verify automatic main_scroll
-    // tracking plus top<->bottom wrap.
-    CHECK(dwg2::recomp_menu::MaxMainScroll() > 0);
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
+    kb_tap(38);  // Restart -> Reset Defaults
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kResetDefaults);
+    kb_tap(13);
+    const auto reset = dwg2::recomp_menu::Snapshot(act);
+    CHECK(reset.view == dwg2::recomp_menu::View::kConfirmResetDefaults && !reset.confirm_quit_yes);
+    kb_tap(9);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kDisplay);
+    kb_tap(13);
+    CHECK(m_reset_calls == 0 && dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    kb_tap(13);
+    kb_tap(27);
+    CHECK(m_reset_calls == 0 && dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kResetDefaults);
+    kb_tap(13);
+    kb_tap(37);
+    kb_tap(13);
+    CHECK(m_reset_calls == 1 && dwg2::recomp_menu::Snapshot(act).toast == "Defaults applied.");
+    CHECK(cues.back() == MenuCue::kConfirm);
     kb_tap(40);
-    for (int i = dwg2::recomp_menu::kFullscreen; i < dwg2::recomp_menu::kMainItemCount; ++i) {
-      const auto s_walk = dwg2::recomp_menu::Snapshot(act);
-      CHECK(s_walk.focus == i);
-      const int row = dwg2::recomp_menu::FocusToMainRow(i);
-      CHECK(row >= s_walk.main_scroll && row <= dwg2::recomp_menu::LastVisibleMainRow(s_walk.main_scroll));
-      kb_tap(40);  // Down
-    }
+
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
-    kb_tap(38);  // Wrap Up Pause -> CheckUpdates
-    {
-      const auto s_bot = dwg2::recomp_menu::Snapshot(act);
-      CHECK(s_bot.focus == dwg2::recomp_menu::kCheckUpdates);
-      CHECK(s_bot.main_scroll == dwg2::recomp_menu::MaxMainScroll());
-      CHECK(dwg2::recomp_menu::LastVisibleMainRow(s_bot.main_scroll) ==
-            dwg2::recomp_menu::kMainRowCount - 1);
+    kb_tap(40);
+    for (const int item : dwg2::recomp_menu::kDisplayItems) {
+      CHECK(dwg2::recomp_menu::Snapshot(act).focus == item);
+      kb_tap(40);
     }
-    kb_tap(40);  // Wrap Down CheckUpdates -> Pause
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kResetDefaults);
+    kb_tap(40);
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kPause);
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
 
     // Resolution, FOV, FPS, FPS Counter, VSync, Prompts actions.
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kResolution) kb_tap(40);
+    CHECK(kb_focus(dwg2::recomp_menu::kResolution));
     kb_tap(39);  // Right -> 2
     CHECK(m_res == 2);
     kb_tap(39);  // Right -> 3
@@ -874,6 +1059,69 @@ int main() {
     kb_tap(40);  // FOV
     kb_tap(39);  // +5%
     CHECK(m_fov == 5);
+    kb_tap(40);  // HD 2D Textures
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kHdTextures);
+    // Pack missing: selecting On opens View::kConfirmHdDownload; No/Esc return to kMain; Yes downloads & enables.
+    for (int lang : dwg2::recomp_menu::kLanguageOrder) {
+      const std::string_view body(dwg2::recomp_menu::l10n::Get(lang).hd_download_body);
+      CHECK(body.find("720p") != std::string_view::npos);
+      CHECK(body.find("1.3") != std::string_view::npos);
+    }
+    CHECK(!m_hd_pack_avail && !m_hd_textures);
+    kb_tap(13);  // Enter while Off & missing -> kConfirmHdDownload (default No)
+    {
+      const auto hs = dwg2::recomp_menu::Snapshot(act);
+      CHECK(hs.view == dwg2::recomp_menu::View::kConfirmHdDownload && !hs.confirm_quit_yes);
+    }
+    kb_tap(13);  // No -> back to kMain without downloading
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_hd_dl_calls == 0 && !m_hd_textures);
+    kb_tap(37);  // Left -> kConfirmHdDownload
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmHdDownload);
+    kb_tap(27);  // Esc -> back to kMain
+    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_hd_dl_calls == 0 && !m_hd_textures);
+    kb_tap(37);  // Left -> kConfirmHdDownload
+    kb_tap(37);  // Left -> Yes
+    CHECK(dwg2::recomp_menu::Snapshot(act).confirm_quit_yes);
+    kb_tap(13);  // Confirm Yes -> download_and_enable_hd_textures
+    CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kMain);
+    CHECK(m_hd_dl_calls == 1 && m_hd_pack_avail && m_hd_textures);
+    // Pack installed: toggling On -> Off -> On -> Off invokes set_hd_textures immediately with no modal.
+    {
+      const int calls0 = m_hd_set_calls;
+      kb_tap(13);  // On -> Off
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+      CHECK(!m_hd_textures && m_hd_set_calls == calls0 + 1);
+      kb_tap(39);  // Right while Off -> no-op
+      CHECK(!m_hd_textures && m_hd_set_calls == calls0 + 1);
+      kb_tap(13);  // Off -> On
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+      CHECK(m_hd_textures && m_hd_set_calls == calls0 + 2);
+      kb_tap(37);  // Left while On -> no-op
+      CHECK(m_hd_textures && m_hd_set_calls == calls0 + 2);
+      kb_tap(39);  // Right -> Off
+      CHECK(!m_hd_textures && m_hd_set_calls == calls0 + 3);
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
+    }
+    // Japan base region (base_region=1) supports the HD 2D download confirmation & toggle identically.
+    {
+      const int prev_base = m_base_region;
+      const int dl0 = m_hd_dl_calls, set0 = m_hd_set_calls;
+      m_base_region = 1;
+      m_hd_pack_avail = false;
+      m_hd_textures = false;
+      kb_tap(13);  // Enter while Off & missing -> kConfirmHdDownload
+      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmHdDownload);
+      kb_tap(37);  // Left -> Yes
+      kb_tap(13);  // Confirm -> download_and_enable_hd_textures
+      CHECK(m_hd_dl_calls == dl0 + 1 && m_hd_pack_avail && m_hd_textures);
+      kb_tap(13);  // Toggle Off
+      CHECK(!m_hd_textures && m_hd_set_calls == set0 + 1);
+      m_base_region = prev_base;
+      m_hd_pack_avail = false;
+      m_hd_textures = false;
+    }
     kb_tap(40);  // FPS
     kb_tap(13);  // 60 -> 120
     CHECK(m_fps == 120);
@@ -885,52 +1133,85 @@ int main() {
     kb_tap(40);  // VSync
     kb_tap(13);
     CHECK(m_vsync);
-    kb_tap(40);  // Turbo Mode: keyboard, no-op repeat guard, gamepad, stick snapback & cross-source dedup
+    kb_tap(9);  // Display -> General with keyboard Tab.
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kGeneral);
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kTurbo);
+    CHECK(cues.back() == MenuCue::kMove);
+    gp_btn(9);  // General -> Display with LB, restoring the remembered row.
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kDisplay);
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kVsync);
+    gp_btn(10); // Display -> General with RB.
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kGeneral);
+    // R2/RT must switch just once per press, even when held past the repeat delay.
+    for (int family : {1, 2}) {
+      const auto count = cues.size();
+      dwg2::input::Raw rt{};
+      rt.axes[5] = 0.3f;
+      dwg2::recomp_menu::HandleGamepad(rt, family, now += 20, act);
+      CHECK(cues.size() == count);
+      rt.axes[5] = 1.0f;
+      dwg2::recomp_menu::HandleGamepad(rt, family, now += 20, act);
+      dwg2::recomp_menu::HandleGamepad(rt, family, now += 500, act);
+      CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kAchievements);
+      CHECK(dwg2::recomp_menu::Snapshot(act).achievement_cursor == 29);
+      CHECK(cues.size() == count + 1 && cues.back() == MenuCue::kMove);
+      dwg2::recomp_menu::HandleGamepad({}, family, now += 20, act);
+      dwg2::recomp_menu::HandleGamepad(rt, family, now += 20, act);
+      CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kDisplay);
+      CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kVsync);
+      CHECK(cues.size() == count + 2 && cues.back() == MenuCue::kMove);
+      dwg2::recomp_menu::HandleGamepad({}, family, now += 20, act);
+      dwg2::recomp_menu::HandleGamepad(rt, family, now += 20, act);
+      dwg2::recomp_menu::HandleGamepad({}, family, now += 20, act);
+      CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kGeneral);
+      CHECK(cues.size() == count + 3);
+    }
+    for (const int item : dwg2::recomp_menu::kGeneralItems) {
+      CHECK(dwg2::recomp_menu::Snapshot(act).focus == item);
+      kb_tap(40);
+    }
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kResetDefaults);
+    CHECK(kb_focus(dwg2::recomp_menu::kTurbo));
+    // Turbo Mode: keyboard, no-op repeat guard, gamepad, stick snapback and cross-source dedup.
     CHECK(!m_turbo && m_turbo_set_calls == 0);
     kb_tap(13);  // false -> true
     CHECK(m_turbo && dwg2::recomp_menu::Snapshot(act).turbo && m_turbo_set_calls == 1);
     kb_tap(13);  // true -> false
     CHECK(!m_turbo && !dwg2::recomp_menu::Snapshot(act).turbo && m_turbo_set_calls == 2);
-    kb_tap(39);  // Right -> On
+    kb_tap(37);  // Left -> On
     CHECK(m_turbo && m_turbo_set_calls == 3);
-    kb_tap(39);  // Right again -> no-op
-    CHECK(m_turbo && m_turbo_set_calls == 3);
-    kb_tap(37);  // Left -> Off
-    CHECK(!m_turbo && m_turbo_set_calls == 4);
+    const size_t saved_cue_count = cues.size();
     kb_tap(37);  // Left again -> no-op
+    CHECK(m_turbo && m_turbo_set_calls == 3);
+    CHECK(cues.size() == saved_cue_count);
+    kb_tap(39);  // Right -> Off
+    CHECK(!m_turbo && m_turbo_set_calls == 4);
+    kb_tap(39);  // Right again -> no-op
     CHECK(!m_turbo && m_turbo_set_calls == 4);
     {
-      auto gp_btn = [&](int btn) {
-        dwg2::input::Raw g{};
-        g.buttons[btn] = true;
-        dwg2::recomp_menu::HandleGamepad(g, 2, now, act);
-        now += 20;
-        dwg2::recomp_menu::HandleGamepad(dwg2::input::Raw{}, 2, now, act);
-        now += 20;
-      };
       gp_btn(0);  // Gamepad A: false -> true
       CHECK(m_turbo && m_turbo_set_calls == 5);
       gp_btn(0);  // Gamepad A: true -> false
       CHECK(!m_turbo && m_turbo_set_calls == 6);
-      gp_btn(14); // D-pad Right -> On
+      gp_btn(13); // D-pad Left -> On
       CHECK(m_turbo && m_turbo_set_calls == 7);
-      gp_btn(13); // D-pad Left -> Off
+      gp_btn(14); // D-pad Right -> Off
       CHECK(!m_turbo && m_turbo_set_calls == 8);
-      gp_btn(14); // D-pad Right -> On for stick Left + snapback test
+      gp_btn(13); // D-pad Left -> On for stick Right + snapback test
       CHECK(m_turbo && m_turbo_set_calls == 9);
       dwg2::input::Raw st{};
-      st.axes[0] = -0.9f;  // Flick Left Stick left -> Off
+      st.axes[0] = 0.9f;  // Flick Left Stick right -> Off
       dwg2::recomp_menu::HandleGamepad(st, 2, now, act);
       CHECK(!m_turbo && m_turbo_set_calls == 10);
       now += 20;
       dwg2::recomp_menu::HandleGamepad(dwg2::input::Raw{}, 2, now, act);  // Release
       now += 80;
-      st.axes[0] = 0.8f;   // Snapback right within 150ms must NOT flip Turbo back On
+      st.axes[0] = -0.8f;   // Snapback left within 150ms must NOT flip Turbo back On
       dwg2::recomp_menu::HandleGamepad(st, 2, now, act);
       CHECK(!m_turbo && m_turbo_set_calls == 10);
       dwg2::recomp_menu::HandleGamepad(dwg2::input::Raw{}, 2, now + 10, act);
       now += 200;
-      dwg2::recomp_menu::HandleGamepad(st, 2, now, act);  // Deliberate stick right after 200ms -> On
+      dwg2::recomp_menu::HandleGamepad(st, 2, now, act);  // Deliberate stick left after 200ms -> On
       CHECK(m_turbo && m_turbo_set_calls == 11);
       dwg2::recomp_menu::HandleGamepad(dwg2::input::Raw{}, 2, now + 10, act);
       now += 100;
@@ -946,8 +1227,8 @@ int main() {
         now += 120;
         CHECK(!m_turbo && m_turbo_set_calls == 12);
       }
-      // Re-enable Turbo via Right for Button Prompts step next.
-      kb_tap(39);
+      // Re-enable Turbo via Left for Button Prompts step next.
+      kb_tap(37);
       CHECK(m_turbo && m_turbo_set_calls == 13);
     }
     {
@@ -971,11 +1252,11 @@ int main() {
     CHECK(!dwg2::recomp_menu::Snapshot(act).reciprocal_friendship);
     kb_tap(13);  // false -> true
     CHECK(m_recip && dwg2::recomp_menu::Snapshot(act).reciprocal_friendship && m_recip_set_calls == 1);
-    kb_tap(39);  // Right while already On -> no-op
+    kb_tap(37);  // Left while already On -> no-op
     CHECK(m_recip && m_recip_set_calls == 1);
-    kb_tap(37);  // Left -> Off
+    kb_tap(39);  // Right -> Off
     CHECK(!m_recip && m_recip_set_calls == 2);
-    kb_tap(37);  // Left while already Off -> no-op
+    kb_tap(39);  // Right while already Off -> no-op
     CHECK(!m_recip && m_recip_set_calls == 2);
     {
       const auto tmp_ini =
@@ -1001,11 +1282,11 @@ int main() {
     CHECK(dwg2::recomp_menu::Snapshot(act).autosave);
     kb_tap(13);  // true -> false
     CHECK(!m_autosave && !dwg2::recomp_menu::Snapshot(act).autosave && m_autosave_set_calls == 1);
-    kb_tap(37);  // Left while already Off -> no-op
+    kb_tap(39);  // Right while already Off -> no-op
     CHECK(!m_autosave && m_autosave_set_calls == 1);
-    kb_tap(39);  // Right -> On
+    kb_tap(37);  // Left -> On
     CHECK(m_autosave && dwg2::recomp_menu::Snapshot(act).autosave && m_autosave_set_calls == 2);
-    kb_tap(39);  // Right while already On -> no-op
+    kb_tap(37);  // Left while already On -> no-op
     CHECK(m_autosave && m_autosave_set_calls == 2);
     {
       const auto tmp_ini =
@@ -1034,7 +1315,7 @@ int main() {
 
     // Voice Language selector: when alt voices are unavailable, keeps base region + shows missing
     // ISO toast with no restart popup; when available, cycles 0<->1 and opens Restart Required.
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kVoiceLanguage) kb_tap(40);
+    CHECK(kb_focus(dwg2::recomp_menu::kVoiceLanguage));
     CHECK(dwg2::recomp_menu::Snapshot(act, now).pending_voice_language == 0);
     kb_tap(39);  // Right while !m_jp_avail -> stays English, sets missing-JP toast, stays in kMain
     {
@@ -1171,7 +1452,7 @@ int main() {
     // Language selector: Confirm on unchanged language stays in kMain; left/right cycle
     // pending_language without restarting; Confirm on changed language opens Restart Required
     // modal (default No); No/Esc cancels and reverts; Yes applies & restarts.
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kLanguage) kb_tap(40);
+    CHECK(kb_focus(dwg2::recomp_menu::kLanguage));
     kb_tap(13);  // Unchanged language (1 == 1) -> stays in kMain
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
     for (int expected_lang : {4, 3, 6, 5, 2, 1}) {
@@ -1257,10 +1538,18 @@ int main() {
     m_lang = 1;  // Reset for remaining English toast checks below.
     dwg2::recomp_menu::SetOpen(false);
     dwg2::recomp_menu::SetOpen(true, false);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tab == MainTab::kGeneral);
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kLanguage);
 
-    // Inline Quit Yes/No (default No): Up reaches Row 1 (Pause), Left wraps to Quit Game.
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kPause) kb_tap(38);
+    // Reach the tabs from Configure Controls and return without changing the row.
+    CHECK(kb_focus(dwg2::recomp_menu::kConfigureControls, 38));
     kb_tap(37);
+    CHECK(dwg2::recomp_menu::Snapshot(act).tabs_focused);
+    kb_tap(39);
+    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kConfigureControls);
+    CHECK(kb_focus(dwg2::recomp_menu::kPause, 38));
+    kb_tap(39);
+    kb_tap(39);
     CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kQuitGame);
     kb_tap(13);  // Open ConfirmQuit
     auto snap = dwg2::recomp_menu::Snapshot(act);
@@ -1276,7 +1565,7 @@ int main() {
 
     // Controls Wizard: profile switch, capture, cancel, clear, deadzone, defaults, cancel-back, save.
     dwg2::recomp_menu::SetOpen(true, false);
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kConfigureControls) kb_tap(40);
+    CHECK(kb_focus(dwg2::recomp_menu::kConfigureControls));
     kb_tap(13);
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kControlsWizard);
     kb_tap(39);  // Switch profile 0 -> 1
@@ -1326,177 +1615,133 @@ int main() {
     CHECK(dwg2::recomp_menu::ScreenToVirtual(800.0f, 10.0f, 1600.0f, 1200.0f, vx, vy));
     CHECK(!dwg2::recomp_menu::ScreenToVirtual(400.0f, 10.0f, 800.0f, 1000.0f, vx, vy));
 
-    // Returning via kHitWizBack when main_scroll is 0 scrolls kConfigureControls into view.
-    {
-      auto& st = dwg2::recomp_menu::detail::GetState();
-      std::lock_guard lock(st.mutex);
-      st.main_scroll = 0;
-    }
-    dwg2::recomp_menu::UpdateHitRects({
-        {50, 100, 90, 120, dwg2::recomp_menu::kHitWizBack, 0},
-    }, dwg2::recomp_menu::View::kControlsWizard, 0, dwg2::recomp_menu::Snapshot(act).wiz_scroll);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(70.0f, 110.0f, act, now));
-    {
-      const auto s_back = dwg2::recomp_menu::Snapshot(act);
-      CHECK(s_back.view == dwg2::recomp_menu::View::kMain);
-      CHECK(s_back.focus == dwg2::recomp_menu::kConfigureControls);
-      const int cfg_row = dwg2::recomp_menu::FocusToMainRow(dwg2::recomp_menu::kConfigureControls);
-      CHECK(cfg_row >= s_back.main_scroll &&
-            cfg_row <= dwg2::recomp_menu::LastVisibleMainRow(s_back.main_scroll));
-    }
-    // Reset to top scroll and verify mouse hits + wheel + scroll-arrow clicks + focus clamping.
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kPause) kb_tap(38);
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
-    dwg2::recomp_menu::UpdateHitRects({
-        {100, 100, 300, 120, dwg2::recomp_menu::kHitFovSlider, 0},
-        {320, 100, 360, 120, dwg2::recomp_menu::kHitResStop, 1},
-        {400, 100, 440, 120, dwg2::recomp_menu::kHitClose, 0},
-        {460, 100, 500, 120, dwg2::recomp_menu::kHitToggleOn, dwg2::recomp_menu::kFullscreen},
-        {520, 100, 560, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kFullscreen},
-        {650, 100, 690, 120, dwg2::recomp_menu::kHitToggleOn, dwg2::recomp_menu::kTurbo},
-        {700, 100, 740, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kTurbo},
-        {750, 100, 790, 120, dwg2::recomp_menu::kHitToggleOn, dwg2::recomp_menu::kAutosave},
-        {800, 100, 840, 120, dwg2::recomp_menu::kHitToggleOff, dwg2::recomp_menu::kAutosave},
-        {580, 100, 640, 120, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kPause},
-    }, dwg2::recomp_menu::View::kMain, 0, 0);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(200.0f, 110.0f, act, now));
-    CHECK(m_fov == 50);
-    dwg2::recomp_menu::HandleMouseMove(250.0f, 110.0f, act);
+    using namespace dwg2::recomp_menu;
+    const auto viewport = ComputeViewport(1280, 800);
+    const auto draw_hits = [&](const MenuSnapshot& snapshot) {
+      std::vector<HitRect> hits;
+      DrawMenuLayout(snapshot, viewport.virt_w, "", [](Box, uint32_t) {}, [](auto...) {},
+                     [](auto...) {}, [&](Box box, int id, int sub) {
+                       hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
+                     });
+      UpdateHitRects(hits, snapshot.view, snapshot.main_scroll, snapshot.wiz_scroll, snapshot.tab);
+      return hits;
+    };
+    const auto find_hit_in = [](const std::vector<HitRect>& hits, int id, int sub) {
+      const auto found = std::find_if(hits.begin(), hits.end(), [&](const HitRect& hit) {
+        return hit.id == id && hit.sub == sub;
+      });
+      return found == hits.end() ? HitRect{} : *found;
+    };
+    const auto click = [&](HitRect hit) {
+      return hit.id != kHitNone &&
+             HandleMouseDown((hit.x0 + hit.x1) / 2, (hit.y0 + hit.y1) / 2, act, now);
+    };
+
+    // Back restores the General page and the Configure Controls row.
+    const int wizard_scroll = Snapshot(act).wiz_scroll;
+    HandleMouseWheel(-1.0f, act);
+    CHECK(Snapshot(act).wiz_scroll == wizard_scroll + 1 && cues.back() == MenuCue::kMove);
+    auto wizard_hits = draw_hits(Snapshot(act));
+    CHECK(click(find_hit_in(wizard_hits, kHitWizBack, 0)));
+    const auto general = Snapshot(act);
+    CHECK(general.view == View::kMain && general.tab == MainTab::kGeneral);
+    CHECK(general.focus == kConfigureControls && cues.back() == MenuCue::kBack);
+
+    auto general_hits = draw_hits(general);
+    CHECK(click(find_hit_in(general_hits, kHitMainTab, int(MainTab::kAchievements))));
+    auto awards_hits = draw_hits(Snapshot(act));
+    CHECK(click(find_hit_in(awards_hits, kHitAchievementSort, 1)));
+    CHECK(Snapshot(act).achievement_recent && Snapshot(act).main_scroll == 0);
+    awards_hits = draw_hits(Snapshot(act));
+    CHECK(click(find_hit_in(awards_hits, kHitAchievementRow, 2)));
+    CHECK(Snapshot(act).achievement_cursor == 2);
+    HandleMouseWheel(-1.0f, act);
+    CHECK(Snapshot(act).achievement_cursor == 3 && Snapshot(act).main_scroll == 1);
+    CHECK(!click(find_hit_in(awards_hits, kHitAchievementRow, 2)));
+    awards_hits = draw_hits(Snapshot(act));
+    CHECK(click(find_hit_in(awards_hits, kHitMainTab, int(MainTab::kGeneral))));
+    CHECK(Snapshot(act).focus == kConfigureControls);
+    general_hits = draw_hits(Snapshot(act));
+    const auto general_turbo = find_hit_in(general_hits, kHitToggleOn, kTurbo);
+    CHECK(general_turbo.id == kHitToggleOn);
+    CHECK(click(find_hit_in(general_hits, kHitMainTab, int(MainTab::kDisplay))));
+    CHECK(Snapshot(act).tab == MainTab::kDisplay && Snapshot(act).focus == kVsync);
+    CHECK(cues.back() == MenuCue::kMove);
+    CHECK(!click(general_turbo));  // The prior page's rectangles are stale.
+    UpdateHitRects(general_hits, general.view, general.main_scroll, 0, general.tab);
+    CHECK(!click(general_turbo));  // A delayed prior-page draw remains stale.
+
+    const auto display = Snapshot(act);
+    auto display_hits = draw_hits(display);
+    const auto slider = find_hit_in(display_hits, kHitFovSlider, 0);
+    CHECK(click(slider) && m_fov == 50);
+    HandleMouseMove(slider.x0 + (slider.x1 - slider.x0) * 0.75f,
+                    (slider.y0 + slider.y1) / 2, act);
     CHECK(m_fov == 75);
-    dwg2::recomp_menu::HandleMouseUp();
-    CHECK(dwg2::recomp_menu::HandleMouseDown(340.0f, 110.0f, act, now));
-    CHECK(m_res == 1);
-    // Wheel scrolling in View::kMain steps main_scroll, clamps off-screen focus into view,
-    // and invalidates stale hit rects until updated.
-    dwg2::recomp_menu::HandleMouseWheel(-1.0f);
-    {
-      const auto sw1 = dwg2::recomp_menu::Snapshot(act);
-      CHECK(sw1.main_scroll == 1);
-      CHECK(sw1.focus == dwg2::recomp_menu::kResolution);  // Row 2 stays in [1..9]
+    // Segmented sound-style gauge still allows every five-percent stop, including zero.
+    for (int step = 0; step <= 20; ++step) {
+      const float x = std::lerp(slider.x0 + kSliderThumbRadius,
+                                slider.x1 - kSliderThumbRadius, step / 20.0f);
+      HandleMouseMove(x, (slider.y0 + slider.y1) / 2, act);
+      CHECK(m_fov == step * 5);
     }
-    CHECK(!dwg2::recomp_menu::HandleMouseDown(480.0f, 110.0f, act, now));  // Stale hit_main_scroll!
-    for (int s = 0; s < dwg2::recomp_menu::MaxMainScroll() + 2; ++s) {
-      dwg2::recomp_menu::HandleMouseWheel(-1.0f);
-    }
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == dwg2::recomp_menu::MaxMainScroll());
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kReciprocalFriendship);  // Clamped 2 -> 8
-    while (dwg2::recomp_menu::Snapshot(act).focus != dwg2::recomp_menu::kCheckUpdates) kb_tap(40);
-    dwg2::recomp_menu::HandleMouseWheel(1.0f);  // Scroll up 1 -> clamps kCheckUpdates to kLanguage
-    {
-      const auto sw_up = dwg2::recomp_menu::Snapshot(act);
-      CHECK(sw_up.main_scroll == dwg2::recomp_menu::MaxMainScroll() - 1);
-      CHECK(sw_up.focus == dwg2::recomp_menu::kLanguage);
-    }
-    for (int s = 0; s < dwg2::recomp_menu::MaxMainScroll() + 2; ++s) {
-      dwg2::recomp_menu::HandleMouseWheel(1.0f);
-    }
-    CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 0);
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kTurbo);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(480.0f, 110.0f, act, now) && m_full);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(480.0f, 110.0f, act, now) && m_full);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(540.0f, 110.0f, act, now) && !m_full);
+    HandleMouseUp();
+    CHECK(click(find_hit_in(display_hits, kHitResStop, 1)) && m_res == 1);
+    const size_t before_wheel = cues.size();
+    HandleMouseWheel(-1.0f, act);
+    CHECK(Snapshot(act).focus == kResolution && Snapshot(act).tab == MainTab::kDisplay);
+    CHECK(cues.size() == before_wheel);
+    CHECK(click(find_hit_in(display_hits, kHitToggleOn, kFullscreen)) && m_full);
+    CHECK(click(find_hit_in(display_hits, kHitToggleOn, kFullscreen)) && m_full);
+    CHECK(click(find_hit_in(display_hits, kHitToggleOff, kFullscreen)) && !m_full);
+    CHECK(click(find_hit_in(display_hits, kHitMainTab, int(MainTab::kGeneral))));
+    CHECK(Snapshot(act).tab == MainTab::kGeneral && Snapshot(act).focus == kConfigureControls);
+    general_hits = draw_hits(Snapshot(act));
+    const auto click_row = [&](int id, int sub) { return click(find_hit_in(general_hits, id, sub)); };
     {
       CHECK(m_turbo);
       const int calls_before = m_turbo_set_calls;
-      CHECK(dwg2::recomp_menu::HandleMouseDown(670.0f, 110.0f, act, now) && m_turbo);
-      CHECK(m_turbo_set_calls == calls_before);  // Already On -> no-op
-      CHECK(dwg2::recomp_menu::HandleMouseDown(720.0f, 110.0f, act, now) && !m_turbo);
-      CHECK(dwg2::recomp_menu::HandleMouseDown(720.0f, 110.0f, act, now) && !m_turbo);
-      CHECK(m_turbo_set_calls == calls_before + 1);  // Second Off -> no-op
-      CHECK(dwg2::recomp_menu::HandleMouseDown(670.0f, 110.0f, act, now) && m_turbo);
-      CHECK(dwg2::recomp_menu::HandleMouseDown(720.0f, 110.0f, act, now) && !m_turbo);
+      CHECK(click_row(kHitToggleOn, kTurbo) && m_turbo);
+      CHECK(m_turbo_set_calls == calls_before);
+      CHECK(click_row(kHitToggleOff, kTurbo) && !m_turbo);
+      CHECK(click_row(kHitToggleOff, kTurbo) && !m_turbo);
+      CHECK(m_turbo_set_calls == calls_before + 1);
+      CHECK(click_row(kHitToggleOn, kTurbo) && m_turbo);
+      CHECK(click_row(kHitToggleOff, kTurbo) && !m_turbo);
       CHECK(m_turbo_set_calls == calls_before + 3);
     }
     {
       CHECK(m_autosave);
       const int calls_before = m_autosave_set_calls;
-      CHECK(dwg2::recomp_menu::HandleMouseDown(770.0f, 110.0f, act, now) && m_autosave);
-      CHECK(m_autosave_set_calls == calls_before);  // Already On -> no-op
-      CHECK(dwg2::recomp_menu::HandleMouseDown(820.0f, 110.0f, act, now) && !m_autosave);
-      CHECK(dwg2::recomp_menu::HandleMouseDown(820.0f, 110.0f, act, now) && !m_autosave);
-      CHECK(m_autosave_set_calls == calls_before + 1);  // Second Off -> no-op
-      CHECK(dwg2::recomp_menu::HandleMouseDown(770.0f, 110.0f, act, now) && m_autosave);
+      CHECK(click_row(kHitToggleOn, kAutosave) && m_autosave);
+      CHECK(m_autosave_set_calls == calls_before);
+      CHECK(click_row(kHitToggleOff, kAutosave) && !m_autosave);
+      CHECK(click_row(kHitToggleOff, kAutosave) && !m_autosave);
+      CHECK(m_autosave_set_calls == calls_before + 1);
+      CHECK(click_row(kHitToggleOn, kAutosave) && m_autosave);
       CHECK(m_autosave_set_calls == calls_before + 2);
     }
-    CHECK(dwg2::recomp_menu::HandleMouseDown(600.0f, 110.0f, act, now) && m_paused);
-    CHECK(dwg2::recomp_menu::HandleMouseDown(600.0f, 110.0f, act, now) && !m_paused);
-    // Re-select kRestart cleanly for Restart confirm modal test below.
-    kb_tap(39);
-    CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kRestart);
-    kb_tap(13);
-    CHECK(!dwg2::recomp_menu::HandleMouseDown(420.0f, 110.0f, act, now)); // Stale main hit.
-    // Wheel is ignored while a confirm modal is active.
+    CHECK(click_row(kHitMainRow, kPause) && m_paused);
+    CHECK(click_row(kHitMainRow, kPause) && !m_paused);
+    CHECK(click_row(kHitMainRow, kRestart));
+    CHECK(!click_row(kHitClose, 0));  // Stale main-page hit while the modal is active.
+    const size_t before_modal_wheel = cues.size();
+    HandleMouseWheel(-1.0f, act);
+    CHECK(Snapshot(act).view == View::kConfirmRestart && cues.size() == before_modal_wheel);
+    auto modal_hits = draw_hits(Snapshot(act));
+    CHECK(modal_hits.size() == 2);
+    const auto yes = find_hit_in(modal_hits, kHitQuitYes, 0);
+    CHECK(yes.id == kHitQuitYes);
+    CHECK(ScreenToVirtual(viewport.ox + (yes.x0 + yes.x1) / 2 * viewport.scale,
+                          viewport.oy + (yes.y0 + yes.y1) / 2 * viewport.scale,
+                          1280, 800, vx, vy));
+    CHECK(HandleMouseDown(vx, vy, act, now) && m_restarts == 2);
+    CHECK(Snapshot(act).view == View::kMain && cues.back() == MenuCue::kConfirm);
+
     {
-      const int modal_scroll = dwg2::recomp_menu::Snapshot(act).main_scroll;
-      dwg2::recomp_menu::HandleMouseWheel(-1.0f);
-      CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmRestart);
-      CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == modal_scroll);
-    }
-
-    std::vector<dwg2::recomp_menu::HitRect> modal_hits;
-    restart = dwg2::recomp_menu::Snapshot(act);
-    const auto viewport = dwg2::recomp_menu::ComputeViewport(1280, 800);
-    dwg2::recomp_menu::DrawMenuLayout(restart, viewport.virt_w, "",
-        [](dwg2::recomp_menu::Box, uint32_t) {}, [](auto...) {}, [](auto...) {},
-        [&](auto box, int id, int sub) {
-          modal_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
-        });
-    CHECK(modal_hits.size() == 2 && modal_hits.front().id == dwg2::recomp_menu::kHitQuitYes);
-    dwg2::recomp_menu::UpdateHitRects(modal_hits, restart.view, restart.main_scroll, 0);
-    const auto yes = modal_hits.front();
-    CHECK(dwg2::recomp_menu::ScreenToVirtual(
-        viewport.ox + (yes.x0 + yes.x1) / 2 * viewport.scale,
-        viewport.oy + (yes.y0 + yes.y1) / 2 * viewport.scale, 1280, 800, vx, vy));
-    CHECK(dwg2::recomp_menu::HandleMouseDown(vx, vy, act, now) && m_restarts == 2);
-    CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
-
-    // Scroll indicator hit rects & clicks: top scroll shows only Down arrow; scrolling to bottom
-    // shows only Up arrow; clicking arrows steps main_scroll cleanly.
-    // Also verify Button Prompts center click & Language center/arrow clicks at scrolled bottom!
-    {
-      auto find_hit_in = [](const std::vector<dwg2::recomp_menu::HitRect>& hits, int id,
-                            int sub) -> dwg2::recomp_menu::HitRect {
-        for (const auto& h : hits) {
-          if (h.id == id && h.sub == sub) return h;
-        }
-        return {};
-      };
-      std::vector<dwg2::recomp_menu::HitRect> main_hits;
-      auto main_snap = dwg2::recomp_menu::Snapshot(act);
-      CHECK(main_snap.main_scroll == 0);
-      dwg2::recomp_menu::DrawMenuLayout(main_snap, viewport.virt_w, "",
-          [](dwg2::recomp_menu::Box, uint32_t) {}, [](auto...) {}, [](auto...) {},
-          [&](auto box, int id, int sub) {
-            main_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
-          });
-      CHECK(find_hit_in(main_hits, dwg2::recomp_menu::kHitMainScrollUp, 0).id ==
-            dwg2::recomp_menu::kHitNone);
-      const auto down_hit = find_hit_in(main_hits, dwg2::recomp_menu::kHitMainScrollDown, 0);
-      CHECK(down_hit.id == dwg2::recomp_menu::kHitMainScrollDown);
-      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
-      CHECK(dwg2::recomp_menu::HandleMouseDown(
-          (down_hit.x0 + down_hit.x1) / 2, (down_hit.y0 + down_hit.y1) / 2, act, now));
-      CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == 1);
-      CHECK(dwg2::recomp_menu::Snapshot(act).focus == dwg2::recomp_menu::kFullscreen);
-
-      // Scroll to MaxMainScroll() via mouse wheel, redraw, check Up arrow present and Down absent.
-      for (int s = 0; s < dwg2::recomp_menu::MaxMainScroll(); ++s) {
-        dwg2::recomp_menu::HandleMouseWheel(-1.0f);
-      }
-      main_snap = dwg2::recomp_menu::Snapshot(act);
-      CHECK(main_snap.main_scroll == dwg2::recomp_menu::MaxMainScroll());
-      main_hits.clear();
-      dwg2::recomp_menu::DrawMenuLayout(main_snap, viewport.virt_w, "",
-          [](dwg2::recomp_menu::Box, uint32_t) {}, [](auto...) {}, [](auto...) {},
-          [&](auto box, int id, int sub) {
-            main_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
-          });
-      CHECK(find_hit_in(main_hits, dwg2::recomp_menu::kHitMainScrollDown, 0).id ==
-            dwg2::recomp_menu::kHitNone);
-      const auto up_hit = find_hit_in(main_hits, dwg2::recomp_menu::kHitMainScrollUp, 0);
-      CHECK(up_hit.id == dwg2::recomp_menu::kHitMainScrollUp);
-      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
-
+      const auto main_snap = Snapshot(act);
+      const auto main_hits = draw_hits(main_snap);
+      CHECK(main_snap.tab == MainTab::kGeneral);
       // Button Prompts center click cycles forward (no reset to Auto),
       // Language center click is a no-op when unchanged and opens modal when changed.
       CHECK(find_hit_in(main_hits, dwg2::recomp_menu::kHitPromptChoice, 0).id ==
@@ -1513,21 +1758,6 @@ int main() {
       CHECK(m_prompts == 1);
       CHECK(dwg2::recomp_menu::HandleMouseDown(prompt_cx, prompt_cy, act, now));
       CHECK(m_prompts == 4);  // Cycled forward 1 -> 4, did not reset to 0
-
-      // Clicking Up arrow steps main_scroll back by 1 (from MaxMainScroll() to MaxMainScroll()-1).
-      CHECK(dwg2::recomp_menu::HandleMouseDown(
-          (up_hit.x0 + up_hit.x1) / 2, (up_hit.y0 + up_hit.y1) / 2, act, now));
-      CHECK(dwg2::recomp_menu::Snapshot(act).main_scroll == dwg2::recomp_menu::MaxMainScroll() - 1);
-      // Scroll back to bottom and refresh hits for Language clicks.
-      dwg2::recomp_menu::HandleMouseWheel(-1.0f);
-      main_snap = dwg2::recomp_menu::Snapshot(act);
-      main_hits.clear();
-      dwg2::recomp_menu::DrawMenuLayout(main_snap, viewport.virt_w, "",
-          [](dwg2::recomp_menu::Box, uint32_t) {}, [](auto...) {}, [](auto...) {},
-          [&](auto box, int id, int sub) {
-            main_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
-          });
-      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
 
       const auto voice_row =
           find_hit_in(main_hits, dwg2::recomp_menu::kHitMainRow, dwg2::recomp_menu::kVoiceLanguage);
@@ -1549,7 +1779,7 @@ int main() {
           (fmv_right.x0 + fmv_right.x1) / 2, (fmv_center.y0 + fmv_center.y1) / 2, act, now));
       CHECK(dwg2::recomp_menu::Snapshot(act, now).view == dwg2::recomp_menu::View::kConfirmFmvExtract);
       kb_tap(27);  // Esc back to kMain
-      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+      dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0, main_snap.tab);
       const auto voice_left = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, -1);
       const auto voice_center = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, 0);
       const auto voice_right = find_hit_in(main_hits, dwg2::recomp_menu::kHitVoiceChoice, -2);
@@ -1578,23 +1808,23 @@ int main() {
             });
         CHECK(v_hits.size() == 2 && v_hits[0].id == dwg2::recomp_menu::kHitQuitYes &&
               v_hits[1].id == dwg2::recomp_menu::kHitQuitNo);
-        dwg2::recomp_menu::UpdateHitRects(v_hits, v_modal.view, v_modal.main_scroll, 0);
+        dwg2::recomp_menu::UpdateHitRects(v_hits, v_modal.view, v_modal.main_scroll, 0, v_modal.tab);
         CHECK(dwg2::recomp_menu::HandleMouseDown(
             (v_hits[1].x0 + v_hits[1].x1) / 2, (v_hits[1].y0 + v_hits[1].y1) / 2, act, now));
         CHECK(m_voice_restarts == 1 && dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
         CHECK(dwg2::recomp_menu::Snapshot(act).pending_voice_language == 0);
-        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0, main_snap.tab);
         CHECK(dwg2::recomp_menu::HandleMouseDown((voice_right.x0 + voice_right.x1) / 2, vc_y, act, now));
         CHECK(dwg2::recomp_menu::HandleMouseDown(vc_x, vc_y, act, now));
         CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kConfirmVoiceRestart);
         dwg2::recomp_menu::UpdateHitRects(v_hits, dwg2::recomp_menu::View::kConfirmVoiceRestart,
-                                          main_snap.main_scroll, 0);
+                                          main_snap.main_scroll, 0, main_snap.tab);
         CHECK(dwg2::recomp_menu::HandleMouseDown(
             (v_hits[0].x0 + v_hits[0].x1) / 2, (v_hits[0].y0 + v_hits[0].y1) / 2, act, now));
         CHECK(m_voice == 1 && m_voice_restarts == 2);
         CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
         m_voice = 0;
-        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0);
+        dwg2::recomp_menu::UpdateHitRects(main_hits, main_snap.view, main_snap.main_scroll, 0, main_snap.tab);
       }
 
       const auto lang_left = find_hit_in(main_hits, dwg2::recomp_menu::kHitLanguageChoice, -1);
@@ -1625,25 +1855,30 @@ int main() {
           modal_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
         });
     CHECK(modal_hits.size() == 2 && modal_hits.front().id == dwg2::recomp_menu::kHitQuitYes);
-    dwg2::recomp_menu::UpdateHitRects(modal_hits, lang_modal.view, lang_modal.main_scroll, 0);
+    dwg2::recomp_menu::UpdateHitRects(modal_hits, lang_modal.view, lang_modal.main_scroll, 0, lang_modal.tab);
     const auto lang_yes = modal_hits.front();
     CHECK(dwg2::recomp_menu::HandleMouseDown(
         (lang_yes.x0 + lang_yes.x1) / 2, (lang_yes.y0 + lang_yes.y1) / 2, act, now));
     CHECK(m_lang == 4 && m_lang_restarts == 4);
     CHECK(dwg2::recomp_menu::Snapshot(act).view == dwg2::recomp_menu::View::kMain);
 
-    dwg2::recomp_menu::SetOpen(false);
+    const auto close_hits = draw_hits(Snapshot(act));
+    CHECK(click(find_hit_in(close_hits, kHitClose, 0)) && !IsOpen());
+    CHECK(cues.back() == MenuCue::kBack);
     for (int i = 0; i < 3; ++i) dwg2::input::Set(i, saved_profiles[i]);
   }
 
   // Layout and hit bounds for small, 16:10, 4:3, 4K, ultrawide and portrait windows across all 6
-  // languages and main scroll offsets (top, middle, bottom).
+  // languages on both tabs.
   {
     using namespace dwg2::recomp_menu;
     const auto pack = dwg2::ui_assets::detail::BuildFallbackPack();
+    // Apply opacity once in the layout. The source field must remain opaque.
+    const auto field = dwg2::ui_assets::MenuField();
+    CHECK(!field.rgba.empty());
+    for (size_t i = 3; i < field.rgba.size(); i += 4) CHECK(field.rgba[i] == 255);
     MenuSnapshot snap{};
     snap.open = true;
-    snap.fov = 100;
     snap.resolution_pending = 3;
     snap.prompt_choice = 0;
     snap.prompt_style = dwg2::prompts::kXboxSeries; // Longest "Auto (Xbox Series)" label
@@ -1654,7 +1889,7 @@ int main() {
     snap.working_profiles[0].bind[2] = {1, 8, 1, 7};
     snap.working_profiles[0].alternate[2] = {1, 192, 1, 7};
     constexpr std::array sizes{
-        std::pair{640, 360}, std::pair{1024, 576}, std::pair{1280, 800},
+        std::pair{640, 360}, std::pair{1024, 576}, std::pair{1280, 720}, std::pair{1280, 800},
         std::pair{1600, 1200}, std::pair{3840, 2160}, std::pair{3440, 1440},
         std::pair{3840, 1080}, std::pair{800, 1000},
     };
@@ -1730,79 +1965,87 @@ int main() {
       snap.fmv_extract_bytes_total = 1024;
       snap.fmv_extract_files_done = 3;
       snap.fmv_extract_files_total = 6;
+      snap.hd_dl_bytes_done = 512ULL * 1024ULL * 1024ULL;
+      snap.hd_dl_bytes_total = 1024ULL * 1024ULL * 1024ULL;
       snap.toast = t.toast_jp_voices_missing;
+      CHECK(l10n::FormatTabs(snap.language, dwg2::prompts::kPs5).ends_with("(R1 / R2)"));
+      CHECK(l10n::FormatTabs(snap.language, dwg2::prompts::kXbox360).ends_with("(RB / RT)"));
+      CHECK(l10n::FormatTabs(snap.language, dwg2::prompts::kSwitch).ends_with("(R / ZR)"));
+      CHECK(l10n::FormatTabs(snap.language, dwg2::prompts::kKeyboard) == t.tab_hint);
+      CHECK(std::string_view(t.fov_mark_mid) == "+50%");
       for (auto [width, height] : sizes) {
+        snap.fov = width == 1280 ? 50 : width < 1280 ? 0 : 100;
+        snap.working_profiles[0].deadzone = snap.fov / 2;
         auto vp = ComputeViewport(float(width), float(height));
+        auto fullscreen = [&](Box b) {
+          return b.x0 == 0 && b.y0 == 0 && b.x1 == vp.virt_w && b.y1 == vp.virt_h;
+        };
         for (const auto view : {View::kMain, View::kControlsWizard, View::kConfirmRestart,
                                 View::kConfirmQuit, View::kConfirmLanguageRestart,
                                 View::kConfirmRegionSwitch, View::kConfirmVoiceRestart,
-                                View::kConfirmFmvExtract, View::kExtractingFmv}) {
+                                View::kConfirmFmvExtract, View::kExtractingFmv,
+                                View::kConfirmHdDownload, View::kDownloadingHdPack,
+                                View::kConfirmResetDefaults}) {
           snap.base_region =
               ((view == View::kConfirmFmvExtract || view == View::kConfirmRegionSwitch) &&
                (width % 3 == 0))
                   ? 1
                   : 0;
           snap.view = view;
-          const int max_scroll = (view == View::kMain) ? MaxMainScroll() : 0;
-          for (int sc = 0; sc <= max_scroll; ++sc) {
-            snap.main_scroll = sc;
-            const bool expect_about =
-                (view != View::kMain) ||
-                (LastVisibleMainRow(snap.main_scroll) == kMainRowCount - 1);
-            const bool is_modal =
-                view == View::kConfirmRestart || view == View::kConfirmQuit ||
-                view == View::kConfirmLanguageRestart || view == View::kConfirmRegionSwitch ||
-                view == View::kConfirmVoiceRestart || view == View::kConfirmFmvExtract ||
-                view == View::kExtractingFmv;
-            const char* expected_modal_body =
-                (view == View::kExtractingFmv)
-                    ? t.fmv_extracting_body
-                    : ((view == View::kConfirmRegionSwitch)
-                           ? (snap.base_region == 1 ? t.region_switch_to_en_body
-                                                    : t.region_switch_to_jp_body)
-                           : ((view == View::kConfirmFmvExtract)
-                                  ? (snap.base_region == 1 ? t.fmv_extract_en_body
-                                                           : t.fmv_extract_jp_body)
-                                  : (view == View::kConfirmVoiceRestart
-                                         ? t.voice_restart_body
-                                         : (view == View::kConfirmLanguageRestart
-                                                ? t.lang_restart_body
-                                                : t.unsaved_lost))));
+          for (const auto tab : {MainTab::kDisplay, MainTab::kGeneral}) {
+            snap.tab = tab;
+            snap.confirm_quit_yes = tab == MainTab::kGeneral;
+            snap.focus = (tab == MainTab::kDisplay) ? kFullscreen : kTurbo;
+            const bool is_confirm = detail::IsConfirmModalView(view);
+            const bool is_busy = detail::IsBusyModalView(view);
+            const bool is_modal = is_confirm || is_busy;
+            const char* expected_modal_body = t.unsaved_lost;
+            switch (view) {
+              case View::kDownloadingHdPack: expected_modal_body = t.hd_downloading_body; break;
+              case View::kExtractingFmv: expected_modal_body = t.fmv_extracting_body; break;
+              case View::kConfirmHdDownload: expected_modal_body = t.hd_download_body; break;
+              case View::kConfirmResetDefaults: expected_modal_body = t.reset_defaults_body; break;
+              case View::kConfirmVoiceRestart: expected_modal_body = t.voice_restart_body; break;
+              case View::kConfirmLanguageRestart: expected_modal_body = t.lang_restart_body; break;
+              case View::kConfirmRegionSwitch:
+                expected_modal_body =
+                    snap.base_region == 1 ? t.region_switch_to_en_body : t.region_switch_to_jp_body;
+                break;
+              case View::kConfirmFmvExtract:
+                expected_modal_body =
+                    snap.base_region == 1 ? t.fmv_extract_en_body : t.fmv_extract_jp_body;
+                break;
+              default: break;
+            }
             std::vector<Box> text_slots;
             std::vector<HitRect> hits;
             std::string modal_body_joined;
-            int scrim_count = 0;
+            bool dialog_started = false;
+            std::vector<Box> focus_edges;
             bool saw_progress_label = false;
-            size_t tri_count = 0;
             bool expected_title_visible = false;
-            bool expected_blurb_visible = (view != View::kMain);
-            bool expected_version_visible = (view != View::kMain);
+            bool saw_about = false;
+            std::array<int, dwg2::ui_assets::kTexCount> texture_count{};
+            std::vector<Box> opaque_boxes;
             bool geometry_ok = true;
             const auto require = [&](bool condition) { geometry_ok &= condition; };
             const auto check_box = [&](Box box) {
               require(box.x0 >= 0 && box.y0 >= 0 && box.x1 <= vp.virt_w && box.y1 <= vp.virt_h);
               require(box.Width() > 0 && box.Height() > 0);
             };
-            DrawMenuLayout(snap, vp.virt_w, "120 FPS / 120 SWAP", [&](Box box, uint32_t) {
+            DrawMenuLayout(snap, vp.virt_w, "120 FPS / 120 SWAP", [&](Box box, uint32_t color) {
               check_box(box);
-              if (box.x0 == 0 && box.y0 == 0 && box.x1 == vp.virt_w && box.y1 == vp.virt_h) {
-                ++scrim_count;
-                text_slots.clear(); // The confirmation scrim starts a new visual layer.
-                modal_body_joined.clear();
+              require(!fullscreen(box));  // No second dimming layer, even behind a dialog.
+              if (color == Rgba(21, 5, 8, 255)) opaque_boxes.push_back(box);
+              if (is_modal && box.y0 == 224 && box.Height() == 1 && box.Width() == 580) {
+                dialog_started = true;
+                text_slots.clear(); // The dialog starts a new visual layer.
               }
             }, [&](float x0, float y0, float x1, float y1, float x2, float y2, uint32_t) {
               for (float px : {x0, x1, x2}) require(px >= 0.0f && px <= vp.virt_w);
-              for (float py : {y0, y1, y2}) {
-                require(py >= 0.0f && py <= vp.virt_h);
-                require(py < kMainViewTop || py > kMainViewBottom);
-              }
-              ++tri_count;
+              for (float py : {y0, y1, y2}) require(py >= 0.0f && py <= vp.virt_h);
             }, [&](Box box, std::string_view label, float size, uint32_t, Align align) {
               check_box(box);
-              if (view == View::kMain) {
-                require(box.y1 <= 100.0f || box.y0 >= 624.0f ||
-                        (box.y0 >= kMainViewTop && box.y1 <= kMainViewBottom));
-              }
               if (label.empty()) return;
               float advance = 0;
               for (size_t i = 0; i < label.size();) {
@@ -1811,12 +2054,13 @@ int main() {
                 advance += pack.GlyphForCodepoint(cp).advance;
               }
               const auto place = PlaceText(box, advance, size, align);
-              if (is_modal && scrim_count >= 2 && box.y0 >= 298.0f && box.y1 <= 402.0f) {
+              if (dialog_started && box.y0 >= 298.0f && box.y1 <= 402.0f) {
                 require(place.scale >= 0.65f);  // Fallback 5x7 font is monospace (~18px/char).
                 if (!modal_body_joined.empty()) modal_body_joined.push_back(' ');
                 modal_body_joined.append(label);
               }
-              if (view == View::kExtractingFmv && label == "50% (3/6)") {
+              if ((view == View::kExtractingFmv && label == "50% (3/6)") ||
+                  (view == View::kDownloadingHdPack && label == "50% (512 / 1024 MB)")) {
                 saw_progress_label = true;
               }
               const Box fitted{place.x, place.y, place.x + advance * place.scale,
@@ -1838,11 +2082,13 @@ int main() {
                    label == t.lang_restart_title) ||
                   (view == View::kConfirmRegionSwitch && label == t.region_switch_title) ||
                   (view == View::kConfirmFmvExtract && label == t.fmv_extract_title) ||
-                  (view == View::kExtractingFmv && label == t.fmv_extracting_title);
-              if (view == View::kMain && label == t.made_by) expected_blurb_visible = true;
+                  (view == View::kExtractingFmv && label == t.fmv_extracting_title) ||
+                  (view == View::kConfirmHdDownload && label == t.hd_download_title) ||
+                  (view == View::kDownloadingHdPack && label == t.hd_downloading_title) ||
+                  (view == View::kConfirmResetDefaults && label == t.reset_defaults_title);
               if (view == View::kMain &&
-                  label == l10n::FormatVersion(snap.language, snap.version_text)) {
-                expected_version_visible = true;
+                  label == l10n::FormatVersion(snap.language, snap.version_text) + " / " + t.made_by) {
+                saw_about = true;
               }
             }, [&](Box box, int id, int sub) {
               check_box(box);
@@ -1851,45 +2097,190 @@ int main() {
                                       float(width), float(height), vx, vy));
               require(std::abs(vx - x) < 0.001f && std::abs(vy - y) < 0.001f);
               hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
+            }, [&](dwg2::ui_assets::TexId id, Box box, Box uv, uint32_t tint) {
+              check_box(box);
+              require(fullscreen(box) == (id == dwg2::ui_assets::kTexMenuField));
+              if (id == dwg2::ui_assets::kTexMenuField) require((tint >> 24) == 128);
+              if (id == dwg2::ui_assets::kTexFocusRing) focus_edges.push_back(box);
+              require(uv.x0 >= 0 && uv.y0 >= 0 && uv.x1 <= 1 && uv.y1 <= 1 &&
+                      uv.Width() > 0 && uv.Height() > 0);
+              require(id >= 0 && id < dwg2::ui_assets::kTexCount);
+              if (geometry_ok) ++texture_count[id];
+              return true;
             });
             CHECK(geometry_ok);
+            {
+              // Every outer heading/text region sits inside a 100%-opaque dark box.
+              const auto has_opaque_at = [&](float x, float y) {
+                return std::any_of(opaque_boxes.begin(), opaque_boxes.end(), [&](Box b) {
+                  return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+                });
+              };
+              const float rail = vp.virt_w / 3.0f;
+              const float edge = (vp.virt_w - std::min(vp.virt_w - 64.0f, 1184.0f)) / 2.0f;
+              const float left = edge + 26.0f, right = vp.virt_w - left;
+              CHECK(has_opaque_at(left + 10.0f, 58.0f));          // Top-left heading
+              CHECK(has_opaque_at(right - 172.0f, 40.0f));        // Top-right FPS box
+              CHECK(has_opaque_at(right - 20.0f, 40.0f));         // Top-right Close/Back box
+              for (float ty : {180.0f, 246.0f, 312.0f}) {
+                CHECK(has_opaque_at((left + rail) * 0.5f, ty));   // Sidebar tabs
+              }
+              if (view == View::kMain) {
+                CHECK(has_opaque_at((left + rail) * 0.5f, 600.0f)); // About card
+                if (!is_modal) {
+                  CHECK(has_opaque_at((left + rail) * 0.5f, 377.0f)); // Tab hint
+                  CHECK(has_opaque_at(right - 20.0f, 682.0f));        // Bottom footer
+                }
+              } else if (view == View::kControlsWizard) {
+                const float mid = (left + rail - 28.0f) * 0.5f;
+                CHECK(has_opaque_at(mid - 30.0f, 386.0f));        // '<' button
+                CHECK(has_opaque_at(mid + 30.0f, 386.0f));        // '>' button
+                CHECK(has_opaque_at(right - 20.0f, 682.0f));      // Bottom footer
+              }
+            }
+            CHECK(texture_count[dwg2::ui_assets::kTexMenuField] == 1);
+            int fallback_fills = 0;
+            DrawMenuLayout(snap, vp.virt_w, "", [&](Box box, uint32_t color) {
+              if (fullscreen(box)) {
+                ++fallback_fills;
+                require(color == Rgba(0, 0, 0, 128));
+              }
+            }, [](auto...) {}, [](auto...) {}, [](auto...) {});
+            CHECK(geometry_ok && fallback_fills == 1);
             CHECK(expected_title_visible);
-            CHECK(expected_blurb_visible == expect_about);
-            CHECK(expected_version_visible == expect_about);
+            CHECK(texture_count[dwg2::ui_assets::kTexBackdrop] == (is_modal ? 2 : 1));
+            CHECK(texture_count[dwg2::ui_assets::kTexOuterPanel] == (is_modal ? 16 : 8));
             if (is_modal) {
+              CHECK(dialog_started);
               if (lang == kLangJapanese) CHECK(strip_spaces(modal_body_joined) == strip_spaces(expected_modal_body));
               else CHECK(modal_body_joined == expected_modal_body);
             }
-            if (view == View::kExtractingFmv) {
+            if (is_busy) {
               CHECK(saw_progress_label);
               CHECK(hits.empty());
             }
-            if (view == View::kMain) {
-              const size_t expected_tris =
-                  ((snap.main_scroll > 0) ? 2u : 0u) +
-                  ((LastVisibleMainRow(snap.main_scroll) < kMainRowCount - 1) ? 2u : 0u);
-              CHECK(tri_count == expected_tris);
-              if (snap.main_scroll == 0) {
-                auto find_row = [&](int item) -> HitRect {
-                  for (const auto& h : hits) {
-                    if (h.id == kHitMainRow && h.sub == item) return h;
-                  }
-                  return {};
-                };
-                const auto p_hit = find_row(kPause);
-                const auto r_hit = find_row(kRestart);
-                const auto q_hit = find_row(kQuitGame);
-                CHECK(p_hit.id == kHitMainRow && r_hit.id == kHitMainRow &&
-                      q_hit.id == kHitMainRow);
-                CHECK(p_hit.x0 < r_hit.x0 && r_hit.x0 < q_hit.x0);
+            if (is_confirm) {
+              CHECK(hits.size() == 2 && hits[0].id == kHitQuitYes && hits[1].id == kHitQuitNo);
+              CHECK(focus_edges.size() == 8);
+              const auto& selected = hits[snap.confirm_quit_yes ? 0 : 1];
+              for (auto edge : focus_edges) {
+                CHECK(edge.x0 < selected.x1 && edge.x1 > selected.x0 &&
+                      edge.y0 < selected.y1 && edge.y1 > selected.y0);
               }
             }
-            if (view == View::kConfirmRestart || view == View::kConfirmQuit ||
-                view == View::kConfirmLanguageRestart || view == View::kConfirmRegionSwitch ||
-                view == View::kConfirmVoiceRestart || view == View::kConfirmFmvExtract) {
-              CHECK(hits.size() == 2 && hits[0].id == kHitQuitYes && hits[1].id == kHitQuitNo);
+            const auto find_hit = [&](int id, int sub = 0) {
+              return std::find_if(hits.begin(), hits.end(), [&](const HitRect& hit) {
+                return hit.id == id && hit.sub == sub;
+              });
+            };
+            if (view == View::kMain) {
+              CHECK(saw_about);
+              using namespace dwg2::ui_assets;
+              CHECK(texture_count[kTexFocusRing] >= 8);
+              CHECK(texture_count[kTexGlowBeam] > 0);
+              const bool display = tab == MainTab::kDisplay;
+              CHECK(texture_count[kTexGaugeSlot] == (display ? 20 : 0));
+              CHECK(texture_count[kTexGaugeFill] == (display ? snap.fov / 5 : 0));
+              const auto first = find_hit(kHitMainTab, int(MainTab::kDisplay));
+              const auto second = find_hit(kHitMainTab, int(MainTab::kGeneral));
+              CHECK(first != hits.end() && second != hits.end() && first->y1 <= second->y0);
+              for (const int item : {kPause, kRestart, kQuitGame, kCheckUpdates, kResetDefaults}) {
+                CHECK(find_hit(kHitMainRow, item) != hits.end());
+              }
+              const float footer_top = std::min(find_hit(kHitMainRow, kCheckUpdates)->y0,
+                                                find_hit(kHitMainRow, kResetDefaults)->y0);
+              std::vector<int> visible;
+              float prior_bottom = 0;
+              for (const auto& hit : hits) {
+                if (hit.id != kHitMainRow || hit.sub < kFullscreen || hit.sub > kLanguage) continue;
+                CHECK(hit.y0 >= prior_bottom && hit.y1 <= footer_top);
+                CHECK(hit.x0 >= std::max(first->x1, second->x1));
+                prior_bottom = hit.y1;
+                visible.push_back(hit.sub);
+              }
+              for (const int item : {kFullscreen, kHdTextures, kFpsCounter, kVsync, kTurbo,
+                                     kReciprocalFriendship, kAutosave}) {
+                if (display != (item <= kVsync)) continue;
+                const auto on = find_hit(kHitToggleOn, item);
+                const auto off = find_hit(kHitToggleOff, item);
+                CHECK(on != hits.end() && off != hits.end());
+                CHECK(on->x1 <= off->x0 && on->y0 == off->y0 && on->y1 == off->y1);
+              }
+              const int toggles = lang == kLangEnglish ? (display ? 4 : 3) : 0;
+              // Only Autosave starts enabled in this snapshot.
+              const int enabled = toggles && !display ? 1 : 0;
+              CHECK(texture_count[kTexOnActive] == enabled && texture_count[kTexOffIdle] == enabled);
+              CHECK(texture_count[kTexOnIdle] == toggles - enabled &&
+                    texture_count[kTexOffActive] == toggles - enabled);
+              if (tab == MainTab::kDisplay) {
+                CHECK(std::equal(visible.begin(), visible.end(), kDisplayItems.begin(), kDisplayItems.end()));
+              } else {
+                CHECK(std::equal(visible.begin(), visible.end(), kGeneralItems.begin(), kGeneralItems.end()));
+              }
+            }
+            if (view == View::kControlsWizard) {
+              using namespace dwg2::ui_assets;
+              CHECK(texture_count[kTexScrollBar] == 1);
+              CHECK(texture_count[kTexGlowBeam] > 0 && texture_count[kTexFocusRing] >= 8);
+              CHECK(texture_count[kTexGaugeSlot] == 50);
+              CHECK(texture_count[kTexGaugeFill] == snap.working_profiles[0].deadzone);
+              for (int id : {kHitWizPrevProfile, kHitWizNextProfile, kHitWizDeadzone,
+                             kHitWizDefaults, kHitWizSave, kHitWizBack}) CHECK(find_hit(id) != hits.end());
+              float tab_bottom = 0, tab_right = 0;
+              for (int i = 0; i < 3; ++i) {
+                auto profile = find_hit(kHitWizProfileTab, i);
+                CHECK(profile != hits.end() && profile->y0 >= tab_bottom);
+                tab_bottom = profile->y1;
+                tab_right = std::max(tab_right, profile->x1);
+              }
+              float row_bottom = 0;
+              for (int i = 0; i < kWizVisibleRows; ++i) {
+                auto row = find_hit(kHitWizRow, i);
+                CHECK(row != hits.end() && row->x0 >= tab_right && row->y0 >= row_bottom);
+                row_bottom = row->y1;
+              }
+              CHECK(row_bottom <= find_hit(kHitWizDeadzone)->y0);
             }
           }
+        }
+      }
+    }
+    // Verify Achievements tab summary opaque box and text bounds across all 6 languages & window sizes.
+    {
+      auto ach = std::make_shared<AchievementList>(AchievementList{
+          {"First Sortie", "Complete one mission.", 1, 1, true, 100, 10},
+          {"Ace Pilot", "Destroy 100 enemies.", 42, 100, false, 0, 25},
+      });
+      snap.view = View::kMain;
+      snap.tab = MainTab::kAchievements;
+      snap.focus = kAchievementEntry;
+      snap.achievement_cursor = 1;
+      snap.achievements = ach;
+      for (int lang : kLanguageOrder) {
+        snap.language = lang;
+        for (auto [width, height] : sizes) {
+          auto vp = ComputeViewport(float(width), float(height));
+          std::vector<Box> text_slots, opaque_boxes;
+          bool ok = true;
+          DrawMenuLayout(snap, vp.virt_w, "120 FPS / 120 SWAP", [&](Box b, uint32_t c) {
+            ok &= (b.x0 >= 0 && b.y0 >= 0 && b.x1 <= vp.virt_w && b.y1 <= vp.virt_h);
+            if (c == Rgba(21, 5, 8, 255)) opaque_boxes.push_back(b);
+          }, [](auto...) {}, [&](Box b, std::string_view l, float size, uint32_t, Align align) {
+            ok &= (b.x0 >= 0 && b.y0 >= 0 && b.x1 <= vp.virt_w && b.y1 <= vp.virt_h);
+            if (l.empty()) return;
+            float adv = 0;
+            for (size_t i = 0; i < l.size();) adv += pack.GlyphForCodepoint(dwg2::ui_assets::NextUtf8Codepoint(l, i)).advance;
+            auto pl = PlaceText(b, adv, size, align);
+            Box fit{pl.x, pl.y, pl.x + adv * pl.scale, pl.y + 28.0f * pl.scale};
+            for (const auto& o : text_slots) ok &= (fit.x1 <= o.x0 || o.x1 <= fit.x0 || fit.y1 <= o.y0 || o.y1 <= fit.y0);
+            text_slots.push_back(fit);
+          }, [](auto...) {}, [&](dwg2::ui_assets::TexId, Box, Box, uint32_t) { return true; });
+          CHECK(ok);
+          const float rail = vp.virt_w / 3.0f;
+          const float left = (vp.virt_w - std::min(vp.virt_w - 64.0f, 1184.0f)) * 0.5f + 26.0f;
+          CHECK(std::any_of(opaque_boxes.begin(), opaque_boxes.end(), [&](Box b) {
+            return (left + rail) * 0.5f >= b.x0 && (left + rail) * 0.5f <= b.x1 && 470.0f >= b.y0 && 470.0f <= b.y1;
+          }));
         }
       }
     }
@@ -2241,6 +2632,65 @@ int main() {
       SetOpen(false);
     }
 
+    // View::kDownloadingHdPack blocks keyboard/gamepad/mouse/wheel input, renders cleanly, and restores on Finish.
+    {
+      using namespace dwg2::recomp_menu;
+      SetHdPackState(false, false);
+      SetOpen(true);
+      BeginHdPackDownload();
+      auto snap = Snapshot();
+      CHECK(snap.open && snap.view == View::kDownloadingHdPack && snap.focus == kHdTextures);
+      UpdateHdPackDownloadProgress(512ULL * 1024ULL * 1024ULL, 1024ULL * 1024ULL * 1024ULL);
+      snap = Snapshot();
+      CHECK(snap.hd_dl_bytes_done == 512ULL * 1024ULL * 1024ULL &&
+            snap.hd_dl_bytes_total == 1024ULL * 1024ULL * 1024ULL);
+
+      Actions dummy_act;
+      for (int key : {27, 13, 32, 8, 112}) {
+        dwg2::input::Raw kb{};
+        kb.keys[key] = true;
+        HandleKeyboard(kb, 200, dummy_act);
+      }
+      for (int btn : {0, 1, 4, 6}) {
+        dwg2::input::Raw gp{};
+        gp.buttons[btn] = true;
+        HandleGamepad(gp, 2, 210, dummy_act);
+      }
+      {
+        dwg2::input::Raw gp_lt{};
+        gp_lt.axes[4] = 1.0f;
+        HandleGamepad(gp_lt, 2, 220, dummy_act);
+      }
+      Toggle();
+      HandleMouseWheel(-1.0f);
+      HandleMouseMove(200.0f, 200.0f, dummy_act);
+      CHECK(!HandleMouseDown(200.0f, 200.0f, dummy_act, 230));
+      snap = Snapshot();
+      CHECK(snap.open && snap.view == View::kDownloadingHdPack);
+
+      bool saw_dl_title = false, saw_dl_pct = false;
+      std::vector<HitRect> dl_hits;
+      DrawMenuLayout(snap, 1280.0f, "", [](Box, uint32_t) {}, [](auto...) {},
+                     [&](Box, std::string_view text, float, uint32_t, Align) {
+                       if (text == l10n::Get(snap.language).hd_downloading_title) {
+                         saw_dl_title = true;
+                       }
+                       if (text == "50% (512 / 1024 MB)") saw_dl_pct = true;
+                     },
+                     [&](Box box, int id, int sub) {
+                       dl_hits.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
+                     });
+      CHECK(saw_dl_title && saw_dl_pct && dl_hits.empty());
+
+      FinishHdPackDownload(true, true, l10n::Get(1).toast_hd_download_ok, 300);
+      snap = Snapshot({}, 320);
+      CHECK(snap.open && snap.view == View::kMain && snap.focus == kHdTextures);
+      CHECK(snap.hd_pack_available && snap.hd_textures);
+      CHECK(snap.toast == l10n::Get(1).toast_hd_download_ok);
+      SetHdPackState(false, false);
+      SetOpen(false);
+    }
+
     // Symmetric dual-slot voice/FMV detection, DWG2_GAME_DATA_ROOT priority, and Jp/EnGameAvailable.
     {
       const auto slot_root = root / "dual_slot";
@@ -2360,7 +2810,8 @@ int main() {
 
   // Real USA BNS[1247] + real JP BNS[1212] (streamed from local JP ISO) + 100% 6-language glyph check.
   {
-    auto verify_all_6_languages = [&](const dwg2::ui_assets::AssetPack& pack) -> bool {
+    auto verify_all_6_languages = [&](const dwg2::ui_assets::AssetPack& pack,
+                                      uint32_t toggle_width) -> bool {
       if (!pack.from_game_data) {
         std::fprintf(stderr, "verify_all_6_languages: !from_game_data\n");
         return false;
@@ -2371,6 +2822,17 @@ int main() {
           pack.textures[dwg2::ui_assets::kTexFontJis0].height != 1024) return false;
       if (pack.textures[dwg2::ui_assets::kTexFontJis1].width != 1024 ||
           pack.textures[dwg2::ui_assets::kTexFontJis1].height != 1024) return false;
+      using namespace dwg2::ui_assets;
+      auto has_image = [&](TexId id, uint32_t width, uint32_t height) {
+        const auto& img = pack.textures[id];
+        return img.width == width && img.height == height && img.rgba.size() == width * height * 4u;
+      };
+      if (!has_image(kTexGaugeSlot, 16, 16) || !has_image(kTexGaugeFill, 16, 8)) return false;
+      for (auto id : {kTexOnActive, kTexOnIdle, kTexOffActive, kTexOffIdle}) {
+        if (!has_image(id, toggle_width, 32)) return false;
+      }
+      if (pack.textures[kTexOnActive].rgba == pack.textures[kTexOnIdle].rgba ||
+          pack.textures[kTexOffActive].rgba == pack.textures[kTexOffIdle].rgba) return false;
 
       auto check_sv = [&](std::string_view sv) -> bool {
         for (size_t i = 0; i < sv.size();) {
@@ -2400,18 +2862,23 @@ int main() {
         for (const char* field : {
                  s.title_main, s.title_wizard, s.close_word, s.back, s.grp_file, s.grp_display,
                  s.grp_performance, s.grp_controls, s.grp_language, s.grp_about, s.restart,
+                 s.tab_general, s.tab_hint, s.grp_gameplay, s.reset_defaults, s.reset_defaults_title,
+                 s.reset_defaults_body, s.toast_reset_ok, s.toast_reset_err,
                  s.pause, s.resume, s.quit_game, s.fullscreen, s.off, s.on, s.resolution,
-                 s.applying_res, s.fov_default, s.fov_prefix, s.fov_mark_default, s.fov_mark_rec,
+                 s.applying_res, s.fov_default, s.fov_prefix, s.fov_mark_default, s.fov_mark_mid,
+                 s.hd_textures,
                  s.frame_rate, s.uncapped, s.fps_note, s.fps_counter, s.vsync, s.turbo_mode,
-                 s.reciprocal_friendship, s.on_recommended, s.reciprocal_note,
+                 s.reciprocal_friendship, s.reciprocal_note,
                  s.autosave, s.autosave_note,
                  s.button_prompts, s.prompt_auto, s.prompt_keyboard, s.configure_controls,
                  s.voice_language_label, s.fmv_language_label, s.voice_english, s.voice_japanese,
                  s.language_label, s.version_prefix, s.unknown, s.made_by, s.check_updates,
                  s.footer_hint, s.restart_title, s.quit_title, s.lang_restart_title,
-                 s.fmv_extract_title, s.fmv_extracting_title, s.region_switch_title,
+                 s.fmv_extract_title, s.fmv_extracting_title, s.hd_download_title,
+                 s.hd_downloading_title, s.region_switch_title,
                  s.unsaved_lost, s.lang_restart_body, s.voice_restart_body,
                  s.fmv_extract_jp_body, s.fmv_extract_en_body, s.fmv_extracting_body,
+                 s.hd_download_body, s.hd_downloading_body,
                  s.region_switch_to_jp_body, s.region_switch_to_en_body, s.yes, s.no,
                  s.switch_and_restart, s.cancel, s.wiz_keyboard, s.wiz_press_input, s.wiz_hint,
                  s.wiz_waiting, s.wiz_deadzone_prefix, s.wiz_defaults, s.wiz_save,
@@ -2420,11 +2887,12 @@ int main() {
                  s.toast_restart_launcher, s.toast_restart_err, s.toast_lang_saved_no_launcher,
                  s.toast_voice_saved_no_launcher, s.toast_update_launcher, s.toast_update_err,
                  s.toast_update_checking, s.toast_res_pending, s.toast_save_fullscreen_err,
-                 s.toast_save_fov_err, s.toast_save_fps_err, s.toast_save_fps_counter_err,
+                 s.toast_save_fov_err, s.toast_save_hd_err, s.toast_save_fps_err, s.toast_save_fps_counter_err,
                  s.toast_save_vsync_err, s.toast_save_turbo_err, s.toast_save_reciprocal_err, s.toast_save_autosave_err, s.toast_save_prompts_err,
                  s.toast_save_language_err, s.toast_save_voice_err, s.toast_save_fmv_err,
                  s.toast_jp_voices_missing, s.toast_en_voices_missing, s.toast_fmv_jp_iso_missing,
                  s.toast_fmv_usa_iso_missing, s.toast_fmv_extract_ok, s.toast_fmv_extract_err,
+                 s.toast_hd_download_ok, s.toast_hd_download_err,
                  s.toast_jp_game_missing, s.toast_en_game_missing, s.bind_unbound,
                  s.bind_button_unknown, s.bind_axis_unknown, s.bind_dpad_up, s.bind_dpad_down,
                  s.bind_dpad_left, s.bind_dpad_right, s.bind_ls_x, s.bind_ls_y, s.bind_rs_x,
@@ -2448,7 +2916,7 @@ int main() {
     const char* usa_bns_env = std::getenv("DWG2_TEST_USA_BNS");
     if (usa_bns_env && *usa_bns_env && std::filesystem::is_regular_file(usa_bns_env, ec)) {
       const auto usa_pack = dwg2::ui_assets::LoadPack(usa_bns_env);
-      CHECK(verify_all_6_languages(usa_pack));
+      CHECK(verify_all_6_languages(usa_pack, 128));
       CHECK(usa_pack.GlyphForCodepoint(0x65E5u).tex_id == dwg2::ui_assets::kTexFontJis1); // 日 (idx 1480 >= 1296)
       CHECK(usa_pack.GlyphForCodepoint(0x8A9Eu).tex_id == dwg2::ui_assets::kTexFontJis0); // 語 (idx 762 < 1296)
     }
@@ -2509,7 +2977,7 @@ int main() {
       }
       const auto jp_pack = dwg2::ui_assets::LoadPack(tmp_jp_bns);
       std::filesystem::remove(tmp_jp_bns, ec);
-      CHECK(verify_all_6_languages(jp_pack));
+      CHECK(verify_all_6_languages(jp_pack, 64));
 
       // Verify real JP[1211] tex[0] (kind=4) & tex[1] (kind=6) fingerprints (BE ARGB -> BGRA as in Xenos k_8_8_8_8).
       auto g1t_to_bgra = [&](const std::vector<uint8_t>& g1t, uint32_t tidx, uint32_t w, uint32_t h) {
@@ -2672,6 +3140,195 @@ int main() {
     auto committed = tr.FinishVictory(win_on);
     CHECK(win_on && !tr.active && tr.has_last_mission && tr.last_mission_enabled);
     CHECK(committed[12] == 47 && committed[14] == -39);
+  }
+
+  // dwg2::hd_pack binary .hdpack roundtrip (raw + Zstd), lookup, and corrupt-header rejection.
+  {
+    namespace hp = dwg2::hd_pack;
+    static_assert(sizeof(hp::PackHeader) == 64);
+    static_assert(sizeof(hp::PackEntry) == 64);
+
+    // 256-byte pattern ((i*7 ^ 0xA5) & 0xFF) * 4, Zstd-compressed (83 bytes).
+    static constexpr uint8_t kZstdPayload[83] = {
+        0x28, 0xb5, 0x2f, 0xfd, 0x60, 0x00, 0x00, 0x4d, 0x02, 0x00, 0x04, 0x04, 0xa5, 0xa2,
+        0xab, 0xb0, 0xb9, 0x86, 0x8f, 0x94, 0x9d, 0x9a, 0xe3, 0xe8, 0xf1, 0xfe, 0xc7, 0xcc,
+        0xd5, 0xd2, 0xdb, 0x20, 0x29, 0x36, 0x3f, 0x04, 0x0d, 0x0a, 0x13, 0x18, 0x61, 0x6e,
+        0x77, 0x7c, 0x45, 0x42, 0x4b, 0x50, 0x59, 0xa6, 0xaf, 0xb4, 0xbd, 0xba, 0x83, 0x88,
+        0x91, 0x9e, 0xe7, 0xec, 0xf5, 0xf2, 0xfb, 0xc0, 0xc9, 0xd6, 0xdf, 0x24, 0x2d, 0x2a,
+        0x33, 0x38, 0x01, 0x0e, 0x17, 0x1c, 0x01, 0x00, 0x40, 0x6f, 0xa0, 0x42, 0x14};
+    std::vector<uint8_t> zstd_expected(256);
+    for (size_t i = 0; i < 256; ++i) zstd_expected[i] = uint8_t(((i & 63u) * 7u) ^ 0xA5u);
+
+    std::vector<uint8_t> raw_expected(1024);
+    for (size_t i = 0; i < raw_expected.size(); ++i) raw_expected[i] = uint8_t((i * 13u + 5u) & 0xFFu);
+
+    const auto root = std::filesystem::temp_directory_path() / L"dwg2_hdpack_roundtrip_test";
+    const auto hd_dir = root / L"hd-textures";
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    CHECK(std::filesystem::create_directories(hd_dir, ec));
+    CHECK(!hp::HasInstalledPack(root));
+
+    hp::PackHeader hdr{};
+    std::memcpy(hdr.magic, hp::kMagic, sizeof(hp::kMagic));
+    hdr.version = hp::kVersion;
+    hdr.entry_count = 2;
+    hdr.index_offset = sizeof(hp::PackHeader);
+    hdr.data_offset = sizeof(hp::PackHeader) + 2u * sizeof(hp::PackEntry);
+
+    hp::PackEntry entries[2]{};
+    entries[0].fnv1a_a = 0x1122334455667788ULL;
+    entries[0].fnv1a_b = 0x99AABBCCDDEEFF00ULL;
+    entries[0].native_width = 4;
+    entries[0].native_height = 4;
+    entries[0].hd_width = 16;
+    entries[0].hd_height = 16;
+    entries[0].xenos_format = hp::kXenosFormatRGBA8;
+    entries[0].dxgi_format = hp::kDxgiFormatRGBA8;
+    entries[0].compression = hp::kCompressionRaw;
+    entries[0].flags = hp::kFlagPromptAtlas;
+    entries[0].row_pitch = 64;
+    entries[0].data_offset = hdr.data_offset;
+    entries[0].compressed_size = uint32_t(raw_expected.size());
+    entries[0].uncompressed_size = uint32_t(raw_expected.size());
+
+    entries[1].fnv1a_a = 0xCAFEBABE12345678ULL;
+    entries[1].fnv1a_b = 0x0F1E2D3C4B5A6978ULL;
+    entries[1].native_width = 4;
+    entries[1].native_height = 4;
+    entries[1].hd_width = 16;
+    entries[1].hd_height = 16;
+    entries[1].xenos_format = hp::kXenosFormatDXT4_5;
+    entries[1].dxgi_format = hp::kDxgiFormatBC7;
+    entries[1].compression = hp::kCompressionZstd;
+    entries[1].flags = hp::kFlagSharpUiOrFont;
+    entries[1].row_pitch = 64;
+    entries[1].data_offset = hdr.data_offset + raw_expected.size();
+    entries[1].compressed_size = sizeof(kZstdPayload);
+    entries[1].uncompressed_size = uint32_t(zstd_expected.size());
+
+    const auto pack_path = hd_dir / hp::kDefaultPackFilename;
+    {
+      std::ofstream out(pack_path, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(entries), sizeof(entries));
+      out.write(reinterpret_cast<const char*>(raw_expected.data()),
+                std::streamsize(raw_expected.size()));
+      out.write(reinterpret_cast<const char*>(kZstdPayload), sizeof(kZstdPayload));
+      CHECK(bool(out));
+    }
+
+    CHECK(hp::ValidatePackFile(pack_path));
+    CHECK(hp::FindPackInDirectory(hd_dir) == pack_path);
+    CHECK(hp::HasInstalledPack(root));
+
+    hp::PackIndex idx;
+    CHECK(idx.LoadFromDirectory(hd_dir));
+    CHECK(!idx.Empty() && idx.EntryCount() == 2);
+    CHECK(idx.HasCandidate(4, 4, hp::kXenosFormatRGBA8));
+    CHECK(idx.HasCandidate(4, 4, hp::kXenosFormatDXT4_5));
+    CHECK(!idx.HasCandidate(8, 8, hp::kXenosFormatRGBA8));
+    CHECK(!idx.HasCandidate(4, 4, hp::kXenosFormatDXT1));
+
+    const uint32_t i0 = idx.Find(4, 4, hp::kXenosFormatRGBA8, entries[0].fnv1a_a, entries[0].fnv1a_b);
+    const uint32_t i1 = idx.Find(4, 4, hp::kXenosFormatDXT4_5, entries[1].fnv1a_a, entries[1].fnv1a_b);
+    CHECK(i0 == 0 && i1 == 1);
+    CHECK(idx.Find(4, 4, hp::kXenosFormatRGBA8, entries[0].fnv1a_a ^ 1ULL, entries[0].fnv1a_b) == UINT32_MAX);
+
+    std::vector<uint8_t> decoded;
+    CHECK(idx.ReadDecompressed(i0, decoded, nullptr));
+    CHECK(decoded == raw_expected);
+    CHECK(!idx.ReadDecompressed(i1, decoded, nullptr));
+    CHECK(idx.ReadDecompressed(i1, decoded, dwg2_zstd::ZSTD_decompress));
+    CHECK(decoded == zstd_expected);
+    CHECK(!idx.ReadDecompressed(2, decoded, dwg2_zstd::ZSTD_decompress));
+
+    idx.Clear();
+    CHECK(idx.Empty());
+
+    // Corrupt-header rejection checks (bad magic, bad version, 0 entries, out-of-bounds data_offset).
+    for (int mode = 0; mode < 4; ++mode) {
+      auto bad_hdr = hdr;
+      if (mode == 0) bad_hdr.magic[0] = 'X';
+      else if (mode == 1) bad_hdr.version = 99;
+      else if (mode == 2) bad_hdr.entry_count = 0;
+      else bad_hdr.data_offset = 1000000ULL;
+      {
+        std::fstream mut(pack_path, std::ios::binary | std::ios::in | std::ios::out);
+        mut.seekp(0);
+        mut.write(reinterpret_cast<const char*>(&bad_hdr), sizeof(bad_hdr));
+      }
+      CHECK(!hp::ValidatePackFile(pack_path));
+      CHECK(!hp::HasInstalledPack(root));
+      CHECK(!idx.LoadFromDirectory(hd_dir));
+    }
+
+    std::filesystem::remove_all(root, ec);
+  }
+  {
+    // Verify resolve_downscale group addressing (8B for 8bpp, 16B for 16/32/64bpp) across 1x/2x/3x.
+    auto resolve_downscale_src_offset = [](uint32_t tile_index, uint32_t pixel_index,
+                                           uint32_t pixel_size_log2, uint32_t scale_x,
+                                           uint32_t scale_y, uint32_t half_pixel_offset) {
+      const uint32_t pixel_size = 1u << pixel_size_log2;
+      const uint32_t scale_xy = scale_x * scale_y;
+      const uint32_t tile_size_scaled = 32u * 32u * pixel_size * scale_xy;
+      uint32_t block_sample_offset = 0u;
+      if (half_pixel_offset != 0u && scale_xy > 1u) {
+        block_sample_offset = (scale_x >> 1u) * scale_y + (scale_y >> 1u);
+      }
+      const uint32_t group_size = (pixel_size_log2 == 0u) ? 8u : 16u;
+      const uint32_t byte_in_tile = pixel_index * pixel_size;
+      return tile_index * tile_size_scaled +
+             ((byte_in_tile / group_size) * scale_xy + block_sample_offset) * group_size +
+             (byte_in_tile % group_size);
+    };
+    for (uint32_t log2 = 0; log2 <= 3; ++log2) {
+      const uint32_t pixel_size = 1u << log2;
+      const uint32_t group_size = (log2 == 0u) ? 8u : 16u;
+      for (uint32_t scale : {1u, 2u, 3u}) {
+        const uint32_t scale_xy = scale * scale;
+        const uint32_t tile_count = 2u;
+        const uint32_t total_scaled_bytes = tile_count * 1024u * pixel_size * scale_xy;
+        std::vector<uint8_t> buf(total_scaled_bytes, 0u);
+        std::vector<uint8_t> seen(total_scaled_bytes, 0u);
+        for (uint32_t t = 0; t < tile_count; ++t) {
+          for (uint32_t p = 0; p < 1024u; ++p) {
+            const uint32_t byte_in_tile = p * pixel_size;
+            for (uint32_t sx = 0; sx < scale; ++sx) {
+              for (uint32_t sy = 0; sy < scale; ++sy) {
+                const uint32_t sub = sx * scale + sy;
+                const uint32_t base = t * 1024u * pixel_size * scale_xy +
+                                      ((byte_in_tile / group_size) * scale_xy + sub) * group_size +
+                                      (byte_in_tile % group_size);
+                const uint8_t tag = uint8_t(((t * 37u + p * 13u + sub * 7u) & 0xFFu) ^ (log2 * 53u));
+                for (uint32_t b = 0; b < pixel_size; ++b) {
+                  CHECK(base + b < total_scaled_bytes);
+                  CHECK(seen[base + b] == 0u);
+                  seen[base + b] = 1u;
+                  buf[base + b] = uint8_t(tag ^ (b * 19u));
+                }
+              }
+            }
+          }
+        }
+        for (uint8_t s : seen) CHECK(s == 1u);
+        for (uint32_t half : {0u, 1u}) {
+          const uint32_t sx = (half && scale_xy > 1u) ? (scale >> 1u) : 0u;
+          const uint32_t sy = (half && scale_xy > 1u) ? (scale >> 1u) : 0u;
+          const uint32_t sub = sx * scale + sy;
+          for (uint32_t t = 0; t < tile_count; ++t) {
+            for (uint32_t p = 0; p < 1024u; ++p) {
+              const uint32_t off = resolve_downscale_src_offset(t, p, log2, scale, scale, half);
+              const uint8_t tag = uint8_t(((t * 37u + p * 13u + sub * 7u) & 0xFFu) ^ (log2 * 53u));
+              for (uint32_t b = 0; b < pixel_size; ++b) {
+                CHECK(buf[off + b] == uint8_t(tag ^ (b * 19u)));
+              }
+            }
+          }
+        }
+      }
+    }
   }
   return 0;
 }

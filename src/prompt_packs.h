@@ -524,16 +524,22 @@ inline const DecodedImage* LoadRemappedGamepadImage(PngDecodeFn decode,
   return nullptr;
 }
 
+inline constexpr Rect ScaleRect(Rect r, int scale) {
+  return {r.x * scale, r.y * scale, r.w * scale, r.h * scale};
+}
+
 inline bool StampActionSlots(std::vector<uint8_t>& pixels, uint32_t width, uint32_t height,
                              int kind, int style, PngDecodeFn decode,
                              const std::filesystem::path& root,
                              const dwg2::keyboard::Bindings& kb_bindings,
                              const GamepadBindings& gp_bindings, const ActionSlot* slots,
-                             size_t slot_count) {
+                             size_t slot_count, int scale = 1) {
+  if (scale <= 0) return false;
   const int w = int(width), h = int(height);
   if (style == 3) {
     for (size_t i = 0; i < slot_count; ++i) {
       const auto& s = slots[i];
+      const Rect dst_rect = ScaleRect(s.rect, scale);
       const unsigned packed = kb_bindings[s.action];
       const unsigned vk = packed & 255u;
       const unsigned mods = (packed >> 8) & 7u;
@@ -550,10 +556,10 @@ inline bool StampActionSlots(std::vector<uint8_t>& pixels, uint32_t width, uint3
         }
       }
       if (img) {
-        ReplaceRect(pixels, w, h, s.rect, img->rgba.data(), img->width, img->height);
+        ReplaceRect(pixels, w, h, dst_rect, img->rgba.data(), img->width, img->height);
       } else {
-        auto keycap = dwg2::keyboard::Keycap(s.rect.w, s.rect.h, packed);
-        ReplaceRect(pixels, w, h, s.rect, keycap.data(), s.rect.w, s.rect.h, false);
+        auto keycap = dwg2::keyboard::Keycap(dst_rect.w, dst_rect.h, packed);
+        ReplaceRect(pixels, w, h, dst_rect, keycap.data(), dst_rect.w, dst_rect.h, false);
       }
     }
     return true;
@@ -572,14 +578,15 @@ inline bool StampActionSlots(std::vector<uint8_t>& pixels, uint32_t width, uint3
     std::vector<uint8_t> original;
     for (size_t i = 0; i < slot_count; ++i) {
       const auto& s = slots[i];
+      const Rect dst_rect = ScaleRect(s.rect, scale);
       const int bk = gp_bindings.kind[s.action];
       const int bc = gp_bindings.code[s.action];
       if (bk == kDefaultKind[s.action] && bc == kDefaultCode[s.action]) continue;
       if (bk == 0) {
-        ClearRect(pixels, w, h, s.rect);
+        ClearRect(pixels, w, h, dst_rect);
         continue;
       }
-      const Rect src_rect = NativeRectForGamepadInput(kind, bk, bc);
+      const Rect src_rect = ScaleRect(NativeRectForGamepadInput(kind, bk, bc), scale);
       if (src_rect.w > 0 && src_rect.h > 0) {
         if (original.empty()) original = pixels;
         std::vector<uint8_t> patch(size_t(src_rect.w) * size_t(src_rect.h) * 4);
@@ -589,10 +596,10 @@ inline bool StampActionSlots(std::vector<uint8_t>& pixels, uint32_t width, uint3
               original.data() + (size_t(src_rect.y + row) * width + size_t(src_rect.x)) * 4,
               size_t(src_rect.w) * 4);
         }
-        ReplaceRect(pixels, w, h, s.rect, patch.data(), src_rect.w, src_rect.h);
+        ReplaceRect(pixels, w, h, dst_rect, patch.data(), src_rect.w, src_rect.h);
       } else if (const auto* img =
                      LoadRemappedGamepadImage(decode, root, "xbox_one", bk, bc, kind == 2)) {
-        ReplaceRect(pixels, w, h, s.rect, img->rgba.data(), img->width, img->height);
+        ReplaceRect(pixels, w, h, dst_rect, img->rgba.data(), img->width, img->height);
       }
     }
     return true;
@@ -602,21 +609,22 @@ inline bool StampActionSlots(std::vector<uint8_t>& pixels, uint32_t width, uint3
   if (!pack) return false;
   for (size_t i = 0; i < slot_count; ++i) {
     const auto& s = slots[i];
+    const Rect dst_rect = ScaleRect(s.rect, scale);
     const int bk = gp_empty ? kDefaultKind[s.action] : gp_bindings.kind[s.action];
     const int bc = gp_empty ? kDefaultCode[s.action] : gp_bindings.code[s.action];
     if (bk == 0) {
-      ClearRect(pixels, w, h, s.rect);
+      ClearRect(pixels, w, h, dst_rect);
     } else if (bk == kDefaultKind[s.action] && bc == kDefaultCode[s.action]) {
       if (const auto* img = LoadPackImage(decode, root, std::string(pack) + "/" + s.default_asset)) {
-        ReplaceRect(pixels, w, h, s.rect, img->rgba.data(), img->width, img->height);
+        ReplaceRect(pixels, w, h, dst_rect, img->rgba.data(), img->width, img->height);
       }
     } else if (kind == 4 && bk == 2 && (bc == 9 || bc == 10)) {
       const char* shoulder = bc == 9 ? "menu_shoulders/lb_large.png" : "menu_shoulders/rb_large.png";
       const auto* img = LoadPackImage(decode, root, std::string(pack) + "/" + shoulder);
       if (!img) img = LoadRemappedGamepadImage(decode, root, pack, bk, bc, false);
-      if (img) ReplaceRect(pixels, w, h, s.rect, img->rgba.data(), img->width, img->height);
+      if (img) ReplaceRect(pixels, w, h, dst_rect, img->rgba.data(), img->width, img->height);
     } else if (const auto* img = LoadRemappedGamepadImage(decode, root, pack, bk, bc, kind == 2)) {
-      ReplaceRect(pixels, w, h, s.rect, img->rgba.data(), img->width, img->height);
+      ReplaceRect(pixels, w, h, dst_rect, img->rgba.data(), img->width, img->height);
     }
   }
   return true;
@@ -683,35 +691,37 @@ inline bool ApplyPromptAtlas(std::vector<uint8_t>& pixels, uint32_t width, uint3
                              int style, PngDecodeFn decode, const std::filesystem::path& root,
                              const dwg2::keyboard::Bindings& kb_bindings,
                              const dwg2::keyboard::Bindings& /*kb_alt*/,
-                             const GamepadBindings& gp_bindings) {
-  if (width == 0 || height == 0 || pixels.size() != size_t(width) * size_t(height) * 4) {
+                             const GamepadBindings& gp_bindings, int scale = 1) {
+  if (scale <= 0 || width == 0 || height == 0 ||
+      pixels.size() != size_t(width) * size_t(height) * 4) {
     return false;
   }
-  if (kind == 2 && width == 512 && height == 256) {
+  const uint32_t s = static_cast<uint32_t>(scale);
+  if (kind == 2 && width == 512u * s && height == 256u * s) {
     return detail::StampActionSlots(pixels, width, height, kind, style, decode, root, kb_bindings,
                                     gp_bindings, detail::kKind2Slots.data(),
-                                    detail::kKind2Slots.size());
+                                    detail::kKind2Slots.size(), scale);
   }
-  if (kind == 3 && width == 1024 && height == 512) {
+  if (kind == 3 && width == 1024u * s && height == 512u * s) {
     if (!detail::StampActionSlots(pixels, width, height, kind, style, decode, root, kb_bindings,
                                   gp_bindings, detail::kKind3Slots.data(),
-                                  detail::kKind3Slots.size())) {
+                                  detail::kKind3Slots.size(), scale)) {
       return false;
     }
     if (const char* pack = PackFolder(style)) {
-      for (const auto& s : detail::kKind3StaticSlots) {
-        if (const auto* img = LoadPackImage(decode, root, std::string(pack) + "/" + s.asset)) {
-          ReplaceRect(pixels, int(width), int(height), s.rect, img->rgba.data(), img->width,
-                      img->height);
+      for (const auto& slot : detail::kKind3StaticSlots) {
+        if (const auto* img = LoadPackImage(decode, root, std::string(pack) + "/" + slot.asset)) {
+          ReplaceRect(pixels, int(width), int(height), detail::ScaleRect(slot.rect, scale),
+                      img->rgba.data(), img->width, img->height);
         }
       }
     }
     return true;
   }
-  if (kind == 4 && width == 1024 && height == 512) {
+  if (kind == 4 && width == 1024u * s && height == 512u * s) {
     return detail::StampActionSlots(pixels, width, height, kind, style, decode, root, kb_bindings,
                                     gp_bindings, detail::kKind4Slots.data(),
-                                    detail::kKind4Slots.size());
+                                    detail::kKind4Slots.size(), scale);
   }
   return false;
 }

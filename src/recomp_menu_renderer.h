@@ -1,4 +1,4 @@
-// D3D12 drawing for the host Recomp Menu. The font is decoded at runtime.
+// D3D12 drawing for the host Recomp Menu. Game UI textures are decoded locally.
 #pragma once
 
 #include <algorithm>
@@ -11,6 +11,8 @@
 #include <vector>
 
 #include <rex/logging.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/user_module.h>
 #include <rex/ui/d3d12/d3d12_api.h>
 #include <rex/ui/d3d12/d3d12_provider.h>
 #include <rex/ui/d3d12/d3d12_util.h>
@@ -20,6 +22,43 @@
 #include "recomp_menu_layout.h"
 
 namespace dwg2::recomp_menu {
+
+// Both the input thread and the presenter need the same list and ordering.
+std::shared_ptr<const AchievementList> RuntimeAchievements(int, bool recent) {
+  static std::mutex mutex;
+  static std::shared_ptr<const AchievementList> cached;
+  static uint64_t refreshed = 0;
+  static bool by_time = false;
+  std::lock_guard guard(mutex);
+  auto* kernel = rex::system::kernel_state();
+  if (!kernel) return {};
+  const auto now = GetTickCount64();
+  if (!cached || recent != by_time || now - refreshed >= 500) {
+    const auto module = kernel->GetExecutableModule();
+    if (!module) return {};
+    const auto goals = SampleGoals(module->title_id(), [memory = kernel->memory()](uint32_t address,
+                                                                                  size_t length) {
+      std::vector<uint8_t> bytes(length);
+      SIZE_T copied = 0;
+      if (!memory || !ReadProcessMemory(GetCurrentProcess(), memory->TranslateVirtual(address),
+                                       bytes.data(), length, &copied) || copied != length)
+        bytes.clear();
+      return bytes;
+    });
+    cached = std::make_shared<AchievementList>(ReadAchievements(*kernel, recent, goals));
+    static int last_catalog = -1, last_counters = -1;
+    const int counters = int(std::count_if(goals.begin(), goals.end(),
+                                           [](Goal g) { return g.target != 0; }));
+    if (last_catalog != int(cached->size()) || last_counters != counters) {
+      last_catalog = int(cached->size());
+      last_counters = counters;
+      REXLOG_INFO("DWG2 Achievements: catalog={}, active progress counters={}", last_catalog, counters);
+    }
+    by_time = recent;
+    refreshed = now;
+  }
+  return cached;
+}
 
 namespace render_detail {
 
@@ -149,8 +188,13 @@ class RecompMenuRenderer {
     DrawMenuLayout(snap, viewport.virt_w, fps_status, fill, tri, text,
                    [&](Box box, int id, int sub) {
                      hits_.push_back({box.x0, box.y0, box.x1, box.y1, id, sub});
+                   },
+                   [&](dwg2::ui_assets::TexId id, Box box, Box uv, uint32_t color) {
+                     if (!textures_[id]) return false;
+                     quad(id, box, uv.x0, uv.y0, uv.x1, uv.y1, color);
+                     return true;
                    });
-    UpdateHitRects(hits_, snap.view, snap.main_scroll, snap.wiz_scroll);
+    UpdateHitRects(hits_, snap.view, snap.main_scroll, snap.wiz_scroll, snap.tab);
     Flush(command_list, rtv_handle, width, height, slot, vert_count, batches_);
   }
 
@@ -158,7 +202,7 @@ class RecompMenuRenderer {
   static constexpr size_t kMaxVerts = 24576;
   static constexpr size_t kVertexBufferSlots = 4;
   static constexpr size_t kVertexBufferBytes = kMaxVerts * sizeof(rex::ui::ImmediateVertex);
-  static constexpr uint32_t kHeapDescriptors = 16;
+  static constexpr uint32_t kHeapDescriptors = dwg2::ui_assets::kTexCount;
 
   struct Batch {
     int tex;
@@ -304,9 +348,11 @@ class RecompMenuRenderer {
     const D3D12_CPU_DESCRIPTOR_HANDLE cpu_base = srv_heap_->GetCPUDescriptorHandleForHeapStart();
     const D3D12_RANGE read_none{0, 0};
 
-    for (int t : {dwg2::ui_assets::kTexFont, dwg2::ui_assets::kTexFontJis0,
-                 dwg2::ui_assets::kTexFontJis1, dwg2::ui_assets::kTexWhite}) {
+    for (int t = 0; t < dwg2::ui_assets::kTexCount; ++t) {
+      if (!pack_.from_game_data &&
+          t >= dwg2::ui_assets::kTexGlowBeam && t <= dwg2::ui_assets::kTexOuterPanel) continue;
       auto& img = pack_.textures[t];
+      if (t >= dwg2::ui_assets::kTexGaugeSlot && img.rgba.empty()) continue;
       if (img.width == 0 || img.height == 0 || img.rgba.size() < size_t(img.width) * img.height * 4u) {
         img = {4, 4, std::vector<uint8_t>(64, 255)};
       }

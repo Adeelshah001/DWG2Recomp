@@ -119,7 +119,7 @@
   "thirdparty/CMakeFiles/imgui.dir/imgui/imgui_widgets.cpp.obj",
   "src/system/CMakeFiles/rexruntime.dir/runtime.cpp.obj",
   "src/system/CMakeFiles/rexruntime.dir/embedded_metadata.cpp.obj",
-  "src/system/CMakeFiles/rexruntime.dir/achievement_manager.cpp.obj",
+  "{overlay}/achievement_manager.obj",
   "src/system/CMakeFiles/rexruntime.dir/achievements.cpp.obj",
   "src/system/CMakeFiles/rexruntime.dir/kernel_state.cpp.obj",
   "src/system/CMakeFiles/rexruntime.dir/xmemory.cpp.obj",

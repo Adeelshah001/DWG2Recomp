@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string_view>
@@ -23,6 +24,13 @@ enum TexId : int {
   kTexInnerCell,
   kTexOuterPanel,
   kTexWhite,
+  kTexGaugeSlot,
+  kTexGaugeFill,
+  kTexOnActive,
+  kTexOnIdle,
+  kTexOffActive,
+  kTexOffIdle,
+  kTexMenuField,
   kTexCount
 };
 
@@ -78,26 +86,33 @@ inline constexpr JisGlyph kJisGlyphs[] = {
     {0x30E7u, 288u}, {0x30E8u, 289u}, {0x30E9u, 290u}, {0x30EAu, 291u}, {0x30EBu, 292u}, {0x30ECu, 293u},
     {0x30EDu, 294u}, {0x30EEu, 295u}, {0x30EFu, 296u}, {0x30F0u, 297u}, {0x30F1u, 298u}, {0x30F2u, 299u},
     {0x30F3u, 300u}, {0x30F4u, 301u}, {0x30F5u, 302u}, {0x30F6u, 303u}, {0x30FBu, 5u}, {0x30FCu, 13u},
-    {0x4E00u, 352u}, {0x4E0Au, 1057u}, {0x4E0Bu, 417u}, {0x4E0Du, 1591u}, {0x4E2Du, 1341u}, {0x4E86u, 1836u},
-    {0x4F5Cu, 863u}, {0x4F7Fu, 887u}, {0x4FDDu, 1650u}, {0x4FE1u, 1083u}, {0x505Cu, 1384u}, {0x50CFu, 1239u},
-    {0x5165u, 1481u}, {0x518Du, 839u}, {0x5207u, 1168u}, {0x521Du, 1012u}, {0x5225u, 1640u}, {0x5236u, 1129u},
-    {0x5272u, 492u}, {0x529Bu, 1847u}, {0x52D5u, 1452u}, {0x5341u, 988u}, {0x53CBu, 1773u}, {0x53CCu, 1213u}, {0x53D6u, 957u},
-    {0x53F3u, 363u}, {0x5408u, 808u}, {0x540Cu, 1453u}, {0x5411u, 773u}, {0x5782u, 1111u}, {0x5831u, 1662u},
-    {0x58F0u, 1145u}, {0x5909u, 1641u}, {0x5931u, 934u}, {0x597Du, 774u}, {0x5B57u, 918u}, {0x5B58u, 1262u}, {0x5B8Cu, 504u},
-    {0x5B9Au, 1386u}, {0x5B9Fu, 938u}, {0x5C55u, 1408u}, {0x5DE6u, 832u}, {0x5EA6u, 1424u}, {0x5F53u, 1438u},
-    {0x5F85u, 1280u}, {0x5FC5u, 1574u}, {0x6027u, 1131u}, {0x60C5u, 1066u}, {0x623Bu, 1752u}, {0x629Eu, 1297u},
-    {0x62BCu, 401u}, {0x64CDu, 1223u}, {0x6557u, 1508u}, {0x65B0u, 1089u}, {0x65B9u, 1668u}, {0x65E5u, 1480u},
-    {0x660Eu, 1733u}, {0x6642u, 921u}, {0x66F4u, 787u}, {0x66FFu, 1283u}, {0x671Fu, 555u}, {0x672Au, 1719u},
-    {0x672Cu, 1700u}, {0x6A19u, 1578u}, {0x6B21u, 922u}, {0x6B62u, 904u}, {0x6C42u, 596u}, {0x6C7Au, 701u}, {0x6D88u, 1039u},
-    {0x6E96u, 1006u}, {0x7121u, 1727u}, {0x7406u, 1820u}, {0x7528u, 1797u}, {0x753Bu, 443u}, {0x7684u, 1399u},
-    {0x76F4u, 1368u}, {0x78BAu, 481u}, {0x793Au, 925u}, {0x79FBu, 344u}, {0x7BA1u, 521u}, {0x7D04u, 1761u},
-    {0x7D42u, 977u}, {0x7D44u, 1207u}, {0x80FDu, 1494u}, {0x81EAu, 927u}, {0x82F1u, 379u}, {0x884Cu, 798u},
-    {0x8868u, 1581u}, {0x8981u, 1799u}, {0x898Bu, 725u}, {0x8996u, 910u}, {0x89D2u, 483u}, {0x89E3u, 447u},
-    {0x8A00u, 740u}, {0x8A2Du, 1171u}, {0x8A8Du, 1485u}, {0x8A9Eu, 762u}, {0x8D77u, 565u}, {0x8D85u, 1363u},
-    {0x8FBCu, 822u}, {0x9001u, 1236u}, {0x9032u, 1099u}, {0x9069u, 1400u}, {0x9078u, 1194u}, {0x91CEu, 1757u},
-    {0x9589u, 1635u}, {0x958Bu, 462u}, {0x9650u, 741u}, {0x9664u, 1022u}, {0x9762u, 1740u}, {0x97F3u, 416u},
-    {0x9A13u, 730u}, {0xFF01u, 8u}, {0xFF08u, 23u}, {0xFF09u, 24u}, {0xFF0Fu, 16u}, {0xFF1Au, 6u},
-    {0xFF1Fu, 7u}, {0xFF5Eu, 18u},
+    {0x4E00u, 352u}, {0x4E0Au, 1057u}, {0x4E0Bu, 417u}, {0x4E0Du, 1591u}, {0x4E26u, 1634u}, {0x4E2Du, 1341u},
+    {0x4E86u, 1836u}, {0x4EBAu, 1101u}, {0x4F5Cu, 863u}, {0x4F7Fu, 887u}, {0x4FC2u, 674u}, {0x4FDDu, 1650u},
+    {0x4FE1u, 1083u}, {0x505Cu, 1384u}, {0x50CFu, 1239u}, {0x5165u, 1481u}, {0x5168u, 1201u}, {0x518Du, 839u},
+    {0x5207u, 1168u}, {0x521Du, 1012u}, {0x5225u, 1640u}, {0x5230u, 1442u}, {0x5236u, 1129u}, {0x5272u, 492u},
+    {0x529Bu, 1847u}, {0x52D5u, 1452u}, {0x5341u, 988u}, {0x53CBu, 1773u}, {0x53CCu, 1213u}, {0x53D6u, 957u},
+    {0x53EFu, 423u}, {0x53F3u, 363u}, {0x5408u, 808u}, {0x540Cu, 1453u}, {0x5411u, 773u}, {0x54E1u, 356u},
+    {0x554Fu, 1753u}, {0x56DEu, 448u}, {0x5782u, 1111u}, {0x5831u, 1662u}, {0x589Cu, 1372u}, {0x58F0u, 1145u},
+    {0x5909u, 1641u}, {0x5927u, 1293u}, {0x5931u, 934u}, {0x597Du, 774u}, {0x5B57u, 918u}, {0x5B58u, 1262u},
+    {0x5B87u, 364u}, {0x5B8Cu, 504u}, {0x5B99u, 1343u}, {0x5B9Au, 1386u}, {0x5B9Fu, 938u}, {0x5BC6u, 1721u},
+    {0x5C55u, 1408u}, {0x5DE6u, 832u}, {0x5DE8u, 606u}, {0x5EA6u, 1424u}, {0x5F53u, 1438u}, {0x5F85u, 1280u},
+    {0x5F97u, 1460u}, {0x5FC5u, 1574u}, {0x6027u, 1131u}, {0x60C5u, 1066u}, {0x611Bu, 319u}, {0x614Bu, 1282u},
+    {0x623Bu, 1752u}, {0x629Eu, 1297u}, {0x62BCu, 401u}, {0x6483u, 696u}, {0x64CDu, 1223u}, {0x6557u, 1508u},
+    {0x65B0u, 1089u}, {0x65B9u, 1668u}, {0x65E5u, 1480u}, {0x660Eu, 1733u}, {0x661Fu, 1135u}, {0x6642u, 921u},
+    {0x66F4u, 787u}, {0x66FFu, 1283u}, {0x6700u, 840u}, {0x671Fu, 555u}, {0x672Au, 1719u}, {0x672Cu, 1700u},
+    {0x6A19u, 1578u}, {0x6A5Fu, 557u}, {0x6B21u, 922u}, {0x6B62u, 904u}, {0x6B63u, 1138u}, {0x6C42u, 596u},
+    {0x6C7Au, 701u}, {0x6D88u, 1039u}, {0x6E08u, 848u}, {0x6E96u, 1006u}, {0x7121u, 1727u}, {0x72B6u, 1069u},
+    {0x738Bu, 405u}, {0x7406u, 1820u}, {0x7528u, 1797u}, {0x753Bu, 443u}, {0x7684u, 1399u}, {0x76F4u, 1368u},
+    {0x7834u, 1503u}, {0x78BAu, 481u}, {0x793Au, 925u}, {0x7981u, 644u}, {0x79FBu, 344u}, {0x7A81u, 1465u},
+    {0x7BA1u, 521u}, {0x7D04u, 1761u}, {0x7D1Au, 601u}, {0x7D42u, 977u}, {0x7D44u, 1207u}, {0x7DE8u, 1643u},
+    {0x7E3Eu, 1164u}, {0x8005u, 946u}, {0x80FDu, 1494u}, {0x81EAu, 927u}, {0x82F1u, 379u}, {0x884Cu, 798u},
+    {0x8868u, 1581u}, {0x8981u, 1799u}, {0x898Bu, 725u}, {0x8996u, 910u}, {0x89AAu, 1096u}, {0x89D2u, 483u},
+    {0x89E3u, 447u}, {0x8A00u, 740u}, {0x8A2Du, 1171u}, {0x8A8Du, 1485u}, {0x8A9Eu, 762u}, {0x8D77u, 565u},
+    {0x8D85u, 1363u}, {0x8FBCu, 822u}, {0x8FD1u, 647u}, {0x9001u, 1236u}, {0x9032u, 1099u}, {0x9054u, 1303u},
+    {0x9069u, 1400u}, {0x9078u, 1194u}, {0x91CEu, 1757u}, {0x9589u, 1635u}, {0x958Bu, 462u}, {0x95A2u, 530u},
+    {0x9650u, 741u}, {0x9664u, 1022u}, {0x9678u, 1823u}, {0x9762u, 1740u}, {0x97F3u, 416u}, {0x9806u, 1010u},
+    {0x9A13u, 730u}, {0x9F13u, 756u}, {0xFF01u, 8u}, {0xFF08u, 23u}, {0xFF09u, 24u}, {0xFF0Fu, 16u},
+    {0xFF1Au, 6u}, {0xFF1Fu, 7u}, {0xFF21u, 83u}, {0xFF2Du, 95u}, {0xFF38u, 106u}, {0xFF5Eu, 18u},
 };
 inline constexpr size_t kJisGlyphCount = sizeof(kJisGlyphs) / sizeof(kJisGlyphs[0]);
 
@@ -654,6 +669,32 @@ inline std::filesystem::path FindLinkdataBns() {
   return primary;
 }
 
+// The Options background is layered geometry. Bake its arcs and title ribbon once.
+inline Image MenuField() {
+  constexpr int w = 640, h = 360;
+  auto image = detail::MakeSolid(w, h, 0, 0, 0, 255);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const float radius = std::hypot(x - 430.f, y - 323.f);
+      const float arc = (radius > 229 && radius < 240) || (radius > 348 && radius < 359)
+                            ? -9 : (radius > 240 ? 9 : 0);
+      const float rail = x < 212 ? 10 : 0;
+      const float field = 14 + arc + rail + (h - y) * 0.018f;
+      const float streak = std::max(0.f, 1.f - std::abs(y - 135.f) / 56.f) *
+                           std::clamp((x - 426.f) / 214.f, 0.f, 1.f);
+      const float edge = y + x * 0.134f;
+      const float red = std::clamp((78.f - edge) / 16.f, 0.f, 1.f) *
+                        (50 + std::min(93.f, edge * 2.6f));
+      const float shine = 170.f * std::max(0.f, 1.f - std::abs(edge - 62.f) / 1.5f);
+      auto* dst = &image.rgba[(y * w + x) * 4];
+      dst[0] = uint8_t(std::min(255.f, field + 8 + red + shine + 75 * streak));
+      dst[1] = uint8_t(std::max(0.f, field - red * 0.22f) + shine * 0.7f);
+      dst[2] = uint8_t(std::max(0.f, field + 2 - red * 0.18f) + shine * 0.75f);
+    }
+  }
+  return image;
+}
+
 inline AssetPack LoadPack(const std::filesystem::path& bns_path = FindLinkdataBns()) {
   std::error_code ec;
   uint64_t file_size = std::filesystem::file_size(bns_path, ec);
@@ -719,6 +760,21 @@ inline AssetPack LoadPack(const std::filesystem::path& bns_path = FindLinkdataBn
   }
 
   pack.textures[kTexWhite] = detail::MakeSolid(4, 4, 255, 255, 255, 255);
+  // option.tl places the sound gauge and state labels after localized title art.
+  // Missing or unexpected pieces fall back individually to drawn controls.
+  auto optional = [&](TexId id, size_t offset, unsigned w, unsigned h) {
+    Image image;
+    if (ParseLinkdataG1t(chrome_entry, offset, 0, image) && image.width == w && image.height == h)
+      pack.textures[id] = std::move(image);
+  };
+  optional(kTexGaugeSlot, is_jp ? 589632 : 593728, 16, 16);
+  optional(kTexGaugeFill, is_jp ? 589936 : 594032, 16, 8);
+  const unsigned state_width = is_jp ? 64 : 128;
+  optional(kTexOnActive, is_jp ? 605904 : 622288, state_width, 32);
+  optional(kTexOnIdle, is_jp ? 610096 : 630576, state_width, 32);
+  optional(kTexOffActive, is_jp ? 599616 : 609856, state_width, 32);
+  optional(kTexOffIdle, is_jp ? 603808 : 618144, state_width, 32);
+  pack.textures[kTexMenuField] = MenuField();
   pack.from_game_data = true;
   return pack;
 }
