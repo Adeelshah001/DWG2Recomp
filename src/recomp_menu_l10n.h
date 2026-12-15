@@ -139,6 +139,10 @@ struct Strings {
   const char* wiz_hint;
   const char* wiz_waiting;
   const char* wiz_deadzone_prefix;
+  const char* wiz_camera_y;
+  const char* wiz_camera_x;
+  const char* wiz_cam_standard;
+  const char* wiz_cam_reverse;
   const char* wiz_defaults;
   const char* wiz_save;
 
@@ -197,8 +201,10 @@ struct Strings {
   const char* bind_key_prefix;
 
   const char* tab_general;
+  const char* tab_controls;
   const char* grp_gameplay;
   const char* tab_hint;
+  const char* tab_hint_pad;
   const char* reset_defaults;
   const char* reset_defaults_title;
   const char* reset_defaults_body;
@@ -273,7 +279,7 @@ inline constexpr Strings kTables[6] = {
         "Japanese FMVs require extracting ~3.0 GB from the JP ISO. Extract now?",
         "English FMVs require extracting ~2.7 GB from the USA ISO. Extract now?",
         "Please wait. The game is paused until finished.",
-        "Recommended only above 720p (1080p/1440p/4K). Shared 2D art works on Japan; JP-only text stays native (~1.3 GB). Download?",
+        "Recommended only above 720p (1440p/4K). Shared 2D art works on Japan; JP-only text stays native (~1.3 GB). Download?",
         "Please wait. The game is paused until finished.",
         "Switching to JP installs/launches Gundam Musou 2 (JP text, voices, FMVs). Save files are separate.",
         "This language installs/launches Dynasty Warriors: Gundam 2. Save files are separate.",
@@ -286,6 +292,10 @@ inline constexpr Strings kTables[6] = {
         "Bind: Click / Enter / A     Clear: Del / X     Scroll: Wheel / Arrows / D-Pad",
         "Waiting for input...",
         "Deadzone: ",
+        "Up-Down Camera",
+        "Left-Right Camera",
+        "Standard",
+        "Reverse",
         "Restore Defaults",
         "Save & Apply",
         "Press a key or combo (Esc cancels).",
@@ -341,8 +351,10 @@ inline constexpr Strings kTables[6] = {
         "Space",
         "Key ",
         "General",
+        "Controls",
         "Gameplay",
         "Switch tabs with Tab or click",
+        "Switch tabs: ",
         "Reset to Defaults",
         "Reset to Defaults?",
         "Restore graphics and gameplay defaults and use the disc's FMVs?",
@@ -422,7 +434,7 @@ inline constexpr Strings kTables[6] = {
         "Les vidéos JP demandent ~3.0 Go extraits de l'ISO JP. Extraire ?",
         "Les vidéos EN demandent ~2.7 Go extraits de l'ISO USA. Extraire ?",
         "Veuillez patienter. Le jeu est en pause pendant l'opération.",
-        "Recommandé au-delà de 720p (1080p/1440p/4K). L'art 2D commun fonctionne sur JP; le texte JP reste natif (~1.3 Go). Télécharger ?",
+        "Recommandé au-delà de 720p (1440p/4K). L'art 2D commun fonctionne sur JP; le texte JP reste natif (~1.3 Go). Télécharger ?",
         "Veuillez patienter. Le jeu est en pause pendant l'opération.",
         "Passer en japonais installe/lance Gundam Musou 2 (textes, voix, vidéos JP). Sauvegardes séparées.",
         "Cette langue installe/lance Dynasty Warriors: Gundam 2. Sauvegardes séparées.",
@@ -435,6 +447,10 @@ inline constexpr Strings kTables[6] = {
         "Assigner : Clic / Entrée / A     Effacer : Suppr / X     Défiler : Molette / Flèches",
         "En attente...",
         "Zone morte : ",
+        "Caméra haut-bas",
+        "Caméra gauche-droite",
+        "Normale",
+        "Inversée",
         "Valeurs par défaut",
         "Enregistrer",
         "Appuyez sur une touche ou combinaison (Échap annule).",
@@ -490,8 +506,10 @@ inline constexpr Strings kTables[6] = {
         "Espace",
         "Touche ",
         "Général",
+        "Commandes",
         "Jeu",
         "Onglets : Tab ou clic",
+        "Onglets : ",
         "Rétablir les paramètres par défaut",
         "Rétablir les paramètres par défaut ?",
         "Rétablir les réglages graphiques et de jeu et utiliser les vidéos du disque ?",
@@ -571,7 +589,7 @@ inline constexpr Strings kTables[6] = {
         "JP-Videos extrahieren ~3.0 GB aus der JP-ISO. Jetzt extrahieren?",
         "EN-Videos extrahieren ~2.7 GB aus der USA-ISO. Jetzt extrahieren?",
         "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
-        "Nur über 720p empfohlen (1080p/1440p/4K). Geteilte 2D-Grafik läuft auf JP; rein japanischer Text bleibt nativ (~1.3 GB). Laden?",
+        "Nur über 720p empfohlen (1440p/4K). Geteilte 2D-Grafik läuft auf JP; rein japanischer Text bleibt nativ (~1.3 GB). Laden?",
         "Bitte warten. Das Spiel ist bis zum Abschluss pausiert.",
         "Japanisch installiert/startet Gundam Musou 2 (JP-Text/Ton/Videos). Eigene Speicherstände.",
         "Diese Sprache installiert/startet Dynasty Warriors: Gundam 2. Eigene Speicherstände.",
@@ -584,6 +602,10 @@ inline constexpr Strings kTables[6] = {
         "Belegen: Klick / Enter / A     Löschen: Entf / X     Scrollen: Rad / Pfeile",
         "Warte auf Eingabe...",
         "Totzone: ",
+        "Kamera Oben/Unten",
+        "Kamera Links/Rechts",
+        "Standard",
+        "Umgekehrt",
         "Standardwerte",
         "Speichern",
         "Taste oder Kombination drücken (Esc bricht ab).",
@@ -639,8 +661,10 @@ inline constexpr Strings kTables[6] = {
         "Leertaste",
         "Taste ",
         "Allgemein",
+        "Steuerung",
         "Spiel",
         "Reiter: Tab oder Klick",
+        "Reiter: ",
         "Standards wiederherstellen",
         "Standards wiederherstellen?",
         "Grafik und Spiel zurücksetzen und Videos von der Disc verwenden?",
@@ -720,7 +744,7 @@ inline constexpr Strings kTables[6] = {
         "I filmati JP richiedono ~3.0 GB estratti dall'ISO JP. Estrarre?",
         "I filmati EN richiedono ~2.7 GB estratti dall'ISO USA. Estrarre?",
         "Attendere. Il gioco è in pausa fino al termine.",
-        "Consigliato solo oltre 720p (1080p/1440p/4K). L'arte 2D condivisa funziona su JP; il testo JP resta nativo (~1.3 GB). Scaricare?",
+        "Consigliato solo oltre 720p (1440p/4K). L'arte 2D condivisa funziona su JP; il testo JP resta nativo (~1.3 GB). Scaricare?",
         "Attendere. Il gioco è in pausa fino al termine.",
         "Il giapponese installa/avvia Gundam Musou 2 (testo/voci/video JP). Salvataggi separati.",
         "Questa lingua installa/avvia Dynasty Warriors: Gundam 2. I salvataggi sono separati.",
@@ -733,6 +757,10 @@ inline constexpr Strings kTables[6] = {
         "Assegna: Clic / Invio / A     Cancella: Canc / X     Scorri: Rotella / Frecce",
         "In attesa...",
         "Zona morta: ",
+        "Visuale Su/Giù",
+        "Visuale Sinistra/Destra",
+        "Standard",
+        "Invertita",
         "Predefiniti",
         "Salva e applica",
         "Premi un tasto o combinazione (Esc annulla).",
@@ -788,8 +816,10 @@ inline constexpr Strings kTables[6] = {
         "Spazio",
         "Tasto ",
         "Generali",
+        "Comandi",
         "Gioco",
         "Schede: Tab o clic",
+        "Schede: ",
         "Ripristina predefiniti",
         "Ripristinare le impostazioni predefinite?",
         "Ripristinare le impostazioni grafiche e di gioco e usare i filmati del disco?",
@@ -869,7 +899,7 @@ inline constexpr Strings kTables[6] = {
         "Los videos JP extraen ~3.0 GB del ISO JP. ¿Extraer ahora?",
         "Los videos EN extraen ~2.7 GB del ISO USA. ¿Extraer ahora?",
         "Espera. El juego está en pausa hasta terminar.",
-        "Recomendado solo sobre 720p (1080p/1440p/4K). Arte 2D común en Japón; el texto JP sigue nativo (~1.3 GB). ¿Descargar?",
+        "Recomendado solo sobre 720p (1440p/4K). Arte 2D común en Japón; el texto JP sigue nativo (~1.3 GB). ¿Descargar?",
         "Espera. El juego está en pausa hasta terminar.",
         "El japonés instala/inicia Gundam Musou 2 (texto/voz/video JP). Partidas separadas.",
         "Este idioma instala/inicia Dynasty Warriors: Gundam 2. Las partidas guardadas van aparte.",
@@ -882,6 +912,10 @@ inline constexpr Strings kTables[6] = {
         "Asignar: Clic / Enter / A     Borrar: Supr / X     Desplazar: Rueda / Flechas",
         "Esperando entrada...",
         "Zona muerta: ",
+        "Cámara arriba/abajo",
+        "Cámara izq./der.",
+        "Estándar",
+        "Invertida",
         "Restaurar",
         "Guardar",
         "Pulsa una tecla o combinación (Esc cancela).",
@@ -937,8 +971,10 @@ inline constexpr Strings kTables[6] = {
         "Espacio",
         "Tecla ",
         "General",
+        "Controles",
         "Juego",
         "Pestañas: Tab o clic",
+        "Pestañas: ",
         "Restablecer valores",
         "¿Restablecer los valores predeterminados?",
         "¿Restablecer los ajustes gráficos y de juego y usar los vídeos del disco?",
@@ -1018,7 +1054,7 @@ inline constexpr Strings kTables[6] = {
         "日本語ムービーにはJP ISOから約3.0 GBの展開が必要です。展開しますか？",
         "英語ムービーにはUSA ISOから約2.7 GBの展開が必要です。展開しますか？",
         "しばらくお待ちください。完了までゲームは一時停止します。",
-        "720p超（1080p/1440p/4K）でのみおすすめ。同じ2DアートはJPでも動作し、日本語だけのテキストはそのままです（約1.3 GB）。ダウンロード？",
+        "720p超（1440p/4K）でのみおすすめ。同じ2DアートはJPでも動作し、日本語だけのテキストはそのままです（約1.3 GB）。ダウンロード？",
         "しばらくお待ちください。完了までゲームは一時停止します。",
         "「ガンダム無双2」をインストールして起動。日本語テキスト・音声・ムービーで動作します。セーブデータは別管理です。",
         "この言語へ切替で「Dynasty Warriors: Gundam 2」をインストール／起動します。セーブデータは別管理です。",
@@ -1031,6 +1067,10 @@ inline constexpr Strings kTables[6] = {
         "設定: クリック / Enter / A     解除: Del / X     移動: ホイール / 十字キー",
         "入力待ち...",
         "デッドゾーン: ",
+        "カメラ上下",
+        "カメラ左右",
+        "標準",
+        "リバース",
         "初期設定に戻す",
         "保存して適用",
         "キーまたは組み合わせを押してください (Escで取消)。",
@@ -1086,8 +1126,10 @@ inline constexpr Strings kTables[6] = {
         "スペース",
         "キー ",
         "ゲーム設定",
+        "操作設定",
         "ゲーム",
         "タブ選択: Tab / クリック",
+        "タブ選択: ",
         "初期設定に戻す",
         "初期設定に戻しますか？",
         "画面とゲームを標準設定に戻し、ディスクのムービーを使います。",
@@ -1120,11 +1162,11 @@ inline std::string PromptStyleLabel(int lang, int style) {
 }
 
 inline std::string FormatTabs(int lang, int style) {
-  const auto hint = Get(lang).tab_hint;
-  if (style == dwg2::prompts::kKeyboard) return hint;
-  const char* keys = dwg2::prompts::IsPlayStation(style) ? "R1 / R2" :
-                     style == dwg2::prompts::kSwitch ? "R / ZR" : "RB / RT";
-  return std::string(hint) + "   (" + keys + ")";
+  const auto& s = Get(lang);
+  if (style == dwg2::prompts::kKeyboard) return s.tab_hint;
+  const char* keys = dwg2::prompts::IsPlayStation(style) ? "L1 / R1" :
+                     style == dwg2::prompts::kSwitch ? "L / R" : "LB / RB";
+  return std::string(s.tab_hint_pad) + keys;
 }
 
 inline std::string FormatClose(int lang, int prompt_style) {

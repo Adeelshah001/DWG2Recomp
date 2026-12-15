@@ -64,7 +64,7 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
   } hd_binding_guard{texture, prev_hd_entry, dwg2_hd_enabled_, dwg2_hd_binding_generation_};
 
   texture.dwg2_atlas_kind = 0;
-  texture.dwg2_ui_clamp_ = false;
+  texture.dwg2_ui_flags_ = 0;
   texture.dwg2_prompt_style = 1;
   texture.dwg2_original.clear();
   texture.dwg2_hd_entry_ = UINT32_MAX;
@@ -85,20 +85,18 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
   if (fmt_dxt5) {
     prompt_possible = (width == 512 && height == 256);
   } else if (fmt_rgba8) {
-    if (width == 1024 && height == 256) {
-      prompt_possible = true;
-    } else {
-      for (const auto& id : dwg2::atlas::fingerprints) {
-        if (id.width == int(width) && id.height == int(height)) {
-          prompt_possible = true;
-          break;
-        }
+    for (const auto& id : dwg2::atlas::fingerprints) {
+      if (id.width == int(width) && id.height == int(height)) {
+        prompt_possible = true;
+        break;
       }
     }
   }
   const bool pack_possible =
       dwg2_hd_pack_.HasCandidate(uint16_t(width), uint16_t(height), uint8_t(key.format));
-  if (!prompt_possible && !pack_possible) {
+  const bool ui2d_possible =
+      dwg2::ui2d::HasCandidate(uint16_t(width), uint16_t(height), uint8_t(key.format));
+  if (!prompt_possible && !pack_possible && !ui2d_possible) {
     return;
   }
 
@@ -211,9 +209,9 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
   }
 
   const auto hash = dwg2::atlas::Hash(canonical);
-  if (fmt_rgba8 && width == 1024 && height == 256 &&
-      hash.a == 0x395e6f1c667f8255ULL && hash.b == 0x7b720c1baeb369f6ULL) {
-    texture.dwg2_ui_clamp_ = true;
+  if (ui2d_possible) {
+    texture.dwg2_ui_flags_ = dwg2::ui2d::Lookup(uint16_t(width), uint16_t(height),
+                                                uint8_t(key.format), hash.a, hash.b);
   }
   if (prompt_possible) {
     if (fmt_dxt5) {
@@ -243,7 +241,9 @@ void D3D12TextureCache::Dwg2RecognizeAtlas(D3D12Texture& texture) {
       ++dwg2_hd_stat_matched_;
     }
   }
-  record_hot(total_start, lock_us, texture.dwg2_atlas_kind != 0 || texture.dwg2_hd_entry_ != UINT32_MAX);
+  record_hot(total_start, lock_us,
+             texture.dwg2_atlas_kind != 0 || texture.dwg2_ui_flags_ != 0 ||
+                 texture.dwg2_hd_entry_ != UINT32_MAX);
 }
 
 void D3D12TextureCache::Dwg2ApplyAtlas(D3D12Texture& texture) {

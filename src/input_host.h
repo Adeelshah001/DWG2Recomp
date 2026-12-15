@@ -98,9 +98,17 @@ template<class Gamepad> inline void Keyboard(const bool (&keys)[256],Gamepad& ou
 }
 inline bool Load() {
  dwg2::settings::Document doc;if(!dwg2::settings::Read(dwg2::settings::Path(),doc))return false;
- auto result=profiles;if(!LoadPlayerControls(doc,result))return false;
- std::lock_guard lock(mutex);profiles=result;generation.fetch_add(1);return true;
+ auto result=profiles;bool inv_y=false,inv_x=true;
+ if(!LoadPlayerControls(doc,result,&inv_y,&inv_x))return false;
+ std::lock_guard lock(mutex);profiles=result;
+ invert_camera_y.store(inv_y,std::memory_order_relaxed);
+ invert_camera_x.store(inv_x,std::memory_order_relaxed);
+ generation.fetch_add(1);return true;
 }
-inline bool Save(const std::array<Profile,3>& data) {return SavePlayerControls(data);}
+inline bool Save(const std::array<Profile,3>& data,
+                 bool inv_y=invert_camera_y.load(std::memory_order_relaxed),
+                 bool inv_x=invert_camera_x.load(std::memory_order_relaxed)) {
+ return SavePlayerControls(data,inv_y,inv_x);
+}
 
 }

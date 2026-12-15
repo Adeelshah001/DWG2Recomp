@@ -6,8 +6,16 @@ inline constexpr const char* setting_actions[Count]={"a","b","x","y","lb","rb","
 inline constexpr const char* setting_profiles[3]={"controls.keyboard","controls.playstation","controls.xbox"};
 inline std::string BindingText(const Binding& b){return std::to_string(b.kind)+","+std::to_string(b.code)+","+std::to_string(b.sign)+","+std::to_string(b.mods);}
 inline bool ParseBinding(std::string text,Binding& b,int type){if(std::count(text.begin(),text.end(),',')!=3)return false;std::replace(text.begin(),text.end(),',',' ');std::istringstream in(text);Binding next;if(!(in>>next.kind>>next.code>>next.sign>>next.mods))return false;in>>std::ws;if(!in.eof()||!Valid(next,type))return false;b=next;return true;}
-inline bool LoadPlayerControls(const dwg2::settings::Document& doc,std::array<Profile,3>& result){
+inline bool LoadPlayerControls(const dwg2::settings::Document& doc,std::array<Profile,3>& result,
+                               bool* out_inv_y=nullptr,bool* out_inv_x=nullptr){
  auto data=result;
+ int inv_y=0,inv_x=1;
+ {
+  auto sy=doc.Get("controls","camera_invert_y");
+  if(!sy.empty()&&(!dwg2::settings::Number(sy,inv_y)||(inv_y!=0&&inv_y!=1)))return false;
+  auto sx=doc.Get("controls","camera_invert_x");
+  if(!sx.empty()&&(!dwg2::settings::Number(sx,inv_x)||(inv_x!=0&&inv_x!=1)))return false;
+ }
  for(int type=0;type<3;++type){
   auto& p=data[type];
   auto dz=doc.Get(setting_profiles[type],"deadzone");
@@ -26,7 +34,18 @@ inline bool LoadPlayerControls(const dwg2::settings::Document& doc,std::array<Pr
    }
   }
  }
- result=data;return true;
+ result=data;
+ if(out_inv_y)*out_inv_y=(inv_y!=0);
+ if(out_inv_x)*out_inv_x=(inv_x!=0);
+ return true;
 }
-inline bool SavePlayerControls(const std::array<Profile,3>& data){std::map<std::string,std::string> changes;for(int type=0;type<3;++type){auto prefix=std::string(setting_profiles[type])+"/";if(data[type].deadzone<0||data[type].deadzone>50)return false;changes[prefix+"deadzone"]=std::to_string(data[type].deadzone);for(int i=0;i<Count;++i){if(!Valid(data[type].bind[i],type)||!Valid(data[type].alternate[i],type))return false;changes[prefix+setting_actions[i]]=BindingText(data[type].bind[i]);changes[prefix+setting_actions[i]+".alternate"]=BindingText(data[type].alternate[i]);}}return dwg2::settings::Update(dwg2::settings::Path(),changes);}
+inline bool SavePlayerControls(const std::array<Profile,3>& data,
+                               bool inv_y=invert_camera_y.load(std::memory_order_relaxed),
+                               bool inv_x=invert_camera_x.load(std::memory_order_relaxed)){
+ std::map<std::string,std::string> changes{
+     {"controls/camera_invert_y", inv_y?"1":"0"},
+     {"controls/camera_invert_x", inv_x?"1":"0"},
+ };
+ for(int type=0;type<3;++type){auto prefix=std::string(setting_profiles[type])+"/";if(data[type].deadzone<0||data[type].deadzone>50)return false;changes[prefix+"deadzone"]=std::to_string(data[type].deadzone);for(int i=0;i<Count;++i){if(!Valid(data[type].bind[i],type)||!Valid(data[type].alternate[i],type))return false;changes[prefix+setting_actions[i]]=BindingText(data[type].bind[i]);changes[prefix+setting_actions[i]+".alternate"]=BindingText(data[type].alternate[i]);}}return dwg2::settings::Update(dwg2::settings::Path(),changes);
+}
 }

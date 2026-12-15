@@ -58,7 +58,7 @@
 +    uint32_t dwg2_input_generation=0;
 +    std::vector<uint8_t> dwg2_original;
 +    uint32_t dwg2_hd_entry_=UINT32_MAX;
-+    bool dwg2_ui_clamp_=false;
++    uint8_t dwg2_ui_flags_=0;
      ID3D12Resource* GetOrCreate3DAs2DResource(D3D12_RESOURCE_STATES end_state);
  
      explicit D3D12Texture(D3D12TextureCache& texture_cache, const TextureKey& key,

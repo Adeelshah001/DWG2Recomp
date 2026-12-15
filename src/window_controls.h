@@ -21,6 +21,9 @@ extern "C" __declspec(dllexport) int Dwg2SeedConnectedController(int style) {
 }
 #include "input_ui.h"
 #include "recomp_menu_state.h"
+extern "C" bool Dwg2DecodeXma2Mono(int sample_rate, const uint8_t* packets,
+                                   size_t packet_bytes, size_t target_samples,
+                                   int16_t* out_pcm);
 #include "recomp_menu_audio.h"
 #include "build_version.h"
 #include "display_preferences.h"
@@ -571,7 +574,7 @@ inline dwg2::recomp_menu::Actions BuildMenuActions(HWND hwnd,State* s) {
     dwg2::recomp_menu::audio::Play(static_cast<int>(cue),
         REXCVAR_GET(audio_mute) ? 0.0f : rex::audio::GetOutputGain());
   };
-  act.save_controls=[t](const std::array<dwg2::input::Profile,3>& p){return dwg2::input::SavePlayerControls(p)?std::string{}:std::string(t.toast_save_err);};
+  act.save_controls=[t](const std::array<dwg2::input::Profile,3>& p,bool inv_y,bool inv_x){return dwg2::input::SavePlayerControls(p,inv_y,inv_x)?std::string{}:std::string(t.toast_save_err);};
   act.is_paused=[]{return dwg2::pause::Requested();};
   act.is_fullscreen=[s]{return s->owner->IsFullscreen();};
   act.resolution=[]{return graphics_scale.load();};
@@ -673,7 +676,7 @@ inline void PollRecompMenu(HWND hwnd,State* s) {
   }
   s->prev_kb_menu_toggle=kb_toggle;
   const bool now_open=dwg2::recomp_menu::IsOpen();
-  if (!was_open && now_open) dwg2::recomp_menu::audio::Preload(SettingsPath().parent_path());
+  if (!was_open && now_open) dwg2::recomp_menu::audio::Preload(SettingsPath().parent_path(), Dwg2DecodeXma2Mono);
   if(!now_open&&GetCapture()==hwnd)ReleaseCapture();
   if(now_open||was_open||s->was_menu_open)RequestRecompMenuPaint(s);
 }
@@ -744,6 +747,7 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
   if(msg==WM_CAPTURECHANGED)dwg2::recomp_menu::HandleMouseUp();
   if(dwg2::recomp_menu::IsOpen()&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP||msg==WM_MOUSEWHEEL)) {
     if(msg==WM_MOUSEWHEEL) {
+      dwg2::prompts::NotifyActivity(dwg2::prompts::kKeyboard, false);
       dwg2::recomp_menu::HandleMouseWheel(float(static_cast<short>(HIWORD(wp)))/120.0f,
                                           BuildMenuActions(hwnd,s));
       RequestRecompMenuPaint(s);
@@ -754,6 +758,7 @@ inline LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     dwg2::recomp_menu::ScreenToVirtual(float(static_cast<short>(LOWORD(lp))),float(static_cast<short>(HIWORD(lp))),float(rc.right-rc.left),float(rc.bottom-rc.top),vx,vy);
     if(msg==WM_MOUSEMOVE)dwg2::recomp_menu::HandleMouseMove(vx,vy,BuildMenuActions(hwnd,s));
     else if(msg==WM_LBUTTONDOWN) {
+      dwg2::prompts::NotifyActivity(dwg2::prompts::kKeyboard, false);
       if (rc.right > 1 && rc.bottom > 1 &&
           dwg2::recomp_menu::HandleMouseDown(vx,vy,BuildMenuActions(hwnd,s),GetTickCount64()) &&
           dwg2::recomp_menu::IsOpen()) SetCapture(hwnd);

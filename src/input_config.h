@@ -27,7 +27,11 @@ struct Raw { std::array<bool,256> keys{}; int mods=0; std::array<bool,26> button
 struct Output { unsigned short buttons=0; unsigned char lt=0,rt=0; short lx=0,ly=0,rx=0,ry=0; bool fullscreen=false; float fullscreen_level=0; bool recomp_menu=false; float recomp_menu_level=0; };
 inline std::mutex mutex;
 inline std::atomic<bool> editing{false}, pause_pressed{false};
+inline std::atomic<bool> invert_camera_y{false}, invert_camera_x{true};
 inline std::atomic<unsigned> generation{1};
+inline constexpr short InvertAxis(short v,bool invert) {
+ return !invert?v:(v==-32768?short(32767):short(-v));
+}
 inline Profile Defaults(int type) {
  Profile p;
  if(type==0) {
@@ -103,8 +107,11 @@ inline bool Parse(const std::string& text,std::array<Profile,3>& result) {
  }
  in>>std::ws;if(!in.eof())return false;result=data;return true;
 }
-template<class Gamepad> inline void Write(const Output& o,Gamepad& p) {
+template<class Gamepad> inline void Write(const Output& o,Gamepad& p,
+    bool inv_x=invert_camera_x.load(std::memory_order_relaxed),
+    bool inv_y=invert_camera_y.load(std::memory_order_relaxed)) {
  p.buttons=o.buttons;p.left_trigger=o.lt;p.right_trigger=o.rt;
- p.thumb_lx=o.lx;p.thumb_ly=o.ly;p.thumb_rx=o.rx;p.thumb_ry=o.ry;
+ p.thumb_lx=o.lx;p.thumb_ly=o.ly;
+ p.thumb_rx=InvertAxis(o.rx,inv_x);p.thumb_ry=InvertAxis(o.ry,inv_y);
 }
 }

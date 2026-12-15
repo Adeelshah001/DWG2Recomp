@@ -35,12 +35,11 @@ enum class View {
   kExtractingFmv,
   kConfirmHdDownload,
   kDownloadingHdPack,
-  kConfirmResetDefaults,
-  kControlsWizard
+  kConfirmResetDefaults
 };
 
-enum class MainTab { kDisplay, kGeneral, kAchievements };
-inline constexpr int kMainTabCount = 3;
+enum class MainTab { kDisplay, kGeneral, kControls, kAchievements };
+inline constexpr int kMainTabCount = 4;
 inline constexpr int kAchievementVisibleRows = 6;
 enum class MenuCue { kMove, kConfirm, kBack };
 
@@ -59,7 +58,6 @@ enum MainItem : int {
   kReciprocalFriendship,
   kAutosave,
   kButtonPrompts,
-  kConfigureControls,
   kVoiceLanguage,
   kFmvLanguage,
   kLanguage,
@@ -67,14 +65,19 @@ enum MainItem : int {
   kCheckUpdates,
   kAchievementSort,
   kAchievementEntry,
+  kControlsRow,
+  kControlsDeadzone,
+  kControlsCameraY,
+  kControlsCameraX,
+  kControlsDefaults,
+  kControlsSave,
   kMainItemCount
 };
 
 inline constexpr std::array kDisplayItems{
     kFullscreen, kResolution, kFov, kHdTextures, kFps, kFpsCounter, kVsync};
 inline constexpr std::array kGeneralItems{
-    kTurbo, kReciprocalFriendship, kAutosave, kButtonPrompts, kConfigureControls,
-    kVoiceLanguage, kFmvLanguage, kLanguage};
+    kTurbo, kReciprocalFriendship, kAutosave, kVoiceLanguage, kFmvLanguage, kLanguage};
 
 enum HitId : int {
   kHitNone = 0,
@@ -92,14 +95,12 @@ enum HitId : int {
   kHitToggleOn,
   kHitQuitYes,
   kHitQuitNo,
-  kHitWizPrevProfile,
-  kHitWizNextProfile,
-  kHitWizProfileTab,
   kHitWizRow,
   kHitWizDeadzone,
+  kHitWizCameraY,
+  kHitWizCameraX,
   kHitWizDefaults,
   kHitWizSave,
-  kHitWizBack,
   kHitClose,
   kHitMainTab,
   kHitAchievementSort,
@@ -185,13 +186,8 @@ constexpr int MaxMainScroll() {
   return kMainRowCount - 1;
 }
 
-inline constexpr int kWizVisibleRows = 9;
+inline constexpr int kWizVisibleRows = 6;
 inline constexpr float kSliderThumbRadius = 5.0f;
-inline constexpr int kWizDeadzone = dwg2::input::Count;
-inline constexpr int kWizDefaults = dwg2::input::Count + 1;
-inline constexpr int kWizSave = dwg2::input::Count + 2;
-inline constexpr int kWizBack = dwg2::input::Count + 3;
-inline constexpr int kWizItemCount = dwg2::input::Count + 4;
 inline constexpr uint64_t kRepeatDelayMs = 320;
 inline constexpr uint64_t kRepeatRateMs = 95;
 inline constexpr uint64_t kStickSnapbackMs = 150;
@@ -267,7 +263,7 @@ struct Actions {
   std::function<std::string(int)> apply_language;
   std::function<std::string()> reset_defaults;
   std::function<std::string()> check_updates;
-  std::function<std::string(const std::array<dwg2::input::Profile, 3>&)> save_controls;
+  std::function<std::string(const std::array<dwg2::input::Profile, 3>&, bool inv_y, bool inv_x)> save_controls;
   std::function<void(MenuCue)> play_cue;
 
   std::function<bool()> is_paused;
@@ -315,6 +311,8 @@ struct MenuSnapshot {
   int wiz_scroll = 0;
   int capturing_action = -1;
   std::array<dwg2::input::Profile, 3> working_profiles{};
+  bool working_camera_invert_y = false;
+  bool working_camera_invert_x = true;
 
   std::string toast;
   uint64_t toast_expiry_ms = 0;
@@ -354,6 +352,21 @@ struct MenuSnapshot {
   bool en_game_available = true;
   std::string version_text;
 };
+
+inline int ControlsProfileForStyle(int prompt_style) {
+  switch (prompt_style) {
+    case 3: return 0;  // Keyboard
+    case 2:
+    case 6:
+    case 7: return 1;  // PlayStation (PS5 / PS4 / PS3)
+    default: return 2; // Xbox 360 / One / Series / Switch
+  }
+}
+
+inline int ActiveControlsProfile(const MenuSnapshot& snap) {
+  const int effective = snap.prompt_choice == 0 ? snap.prompt_style : snap.prompt_choice;
+  return ControlsProfileForStyle(effective);
+}
 
 inline std::atomic<bool> open{false};
 inline std::atomic<bool> capturing{false};
@@ -415,7 +428,7 @@ struct State {
   std::mutex mutex;
   View view = View::kMain;
   MainTab tab = MainTab::kDisplay;
-  std::array<int, kMainTabCount> tab_focus{kPause, kTurbo, kAchievementSort};
+  std::array<int, kMainTabCount> tab_focus{kPause, kTurbo, kButtonPrompts, kAchievementSort};
   bool tabs_focused = false;
   bool achievement_recent = false;
   int achievement_cursor = -1;
@@ -448,8 +461,12 @@ struct State {
   int wiz_profile = 0;
   int wiz_cursor = 0;
   int wiz_scroll = 0;
+  int prompt_choice = 0;
+  int prompt_style = 1;
   int capturing_action = -1;
   std::array<dwg2::input::Profile, 3> working_profiles{};
+  bool working_camera_invert_y = false;
+  bool working_camera_invert_x = true;
   std::array<bool, 256> blocked_keys{};
   dwg2::input::Raw blocked_gp{};
   int modifier_candidate = 0;
@@ -558,7 +575,69 @@ inline void EnsureWizScrollLocked(State& s) {
   s.wiz_scroll = std::clamp(s.wiz_scroll, 0, max_scroll);
 }
 
+inline void StepControlsLocked(State& s, int step) {
+  if (s.focus <= kQuitGame) {
+    s.focus = step < 0 ? kControlsDefaults : kButtonPrompts;
+    return;
+  }
+  if (s.focus == kControlsDefaults || s.focus == kControlsSave) {
+    s.focus = step > 0 ? kPause : kControlsCameraX;
+    return;
+  }
+  if (s.focus == kButtonPrompts) {
+    if (step < 0) s.focus = kPause;
+    else {
+      s.focus = kControlsRow;
+      s.wiz_cursor = 0;
+      EnsureWizScrollLocked(s);
+    }
+    return;
+  }
+  if (s.focus == kControlsRow) {
+    if (step < 0) {
+      if (s.wiz_cursor > 0) {
+        --s.wiz_cursor;
+        EnsureWizScrollLocked(s);
+      } else {
+        s.focus = kButtonPrompts;
+      }
+    } else if (s.wiz_cursor + 1 < dwg2::input::Count) {
+      ++s.wiz_cursor;
+      EnsureWizScrollLocked(s);
+    } else {
+      s.focus = kControlsDeadzone;
+    }
+    return;
+  }
+  if (s.focus == kControlsDeadzone) {
+    if (step < 0) {
+      s.focus = kControlsRow;
+      s.wiz_cursor = dwg2::input::Count - 1;
+      EnsureWizScrollLocked(s);
+    } else {
+      s.focus = kControlsCameraY;
+    }
+    return;
+  }
+  if (s.focus == kControlsCameraY) {
+    s.focus = step < 0 ? kControlsDeadzone : kControlsCameraX;
+    return;
+  }
+  if (s.focus == kControlsCameraX) {
+    s.focus = step < 0 ? kControlsCameraY : kControlsDefaults;
+    return;
+  }
+  s.focus = kButtonPrompts;
+}
+
+inline void SyncControlsProfileLocked(State& s, const Actions& act) {
+  if (act.prompt_choice) s.prompt_choice = act.prompt_choice();
+  if (act.prompt_style) s.prompt_style = act.prompt_style();
+  s.wiz_profile = ControlsProfileForStyle(s.prompt_choice == 0 ? s.prompt_style : s.prompt_choice);
+}
+
 inline void SyncLanguageLocked(State& s, const Actions& act) {
+  SyncControlsProfileLocked(s, act);
   if (act.language) s.active_language = NormalizeLanguage(act.language());
   if (!s.pending_language_dirty) s.pending_language = s.active_language;
   if (act.base_region) s.base_region = (act.base_region() == 1) ? 1 : 0;
@@ -591,6 +670,16 @@ inline void SyncLanguageLocked(State& s, const Actions& act) {
   if (act.hd_pack_available) s.hd_pack_available = act.hd_pack_available();
 }
 
+inline void ReloadControlsWorkingLocked(State& s) {
+  for (int i = 0; i < 3; ++i) s.working_profiles[i] = dwg2::input::Get(i);
+  s.working_camera_invert_y = dwg2::input::invert_camera_y.load(std::memory_order_relaxed);
+  s.working_camera_invert_x = dwg2::input::invert_camera_x.load(std::memory_order_relaxed);
+  s.wiz_cursor = 0;
+  s.wiz_scroll = 0;
+  s.capturing_action = -1;
+  capturing.store(false, std::memory_order_release);
+}
+
 inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
   const bool was = open.load(std::memory_order_acquire);
   open.store(value, std::memory_order_release);
@@ -605,8 +694,7 @@ inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
     s.pending_voice_language = s.active_voice_language;
     s.pending_fmv_dirty = false;
     s.pending_fmv_language = s.active_fmv_language;
-    s.capturing_action = -1;
-    capturing.store(false, std::memory_order_release);
+    ReloadControlsWorkingLocked(s);
     s.toast.clear();
     s.toast_expiry_ms = 0;
     s.dragging_hit = kHitNone;
@@ -642,16 +730,6 @@ inline void SetOpenLocked(State& s, bool value, bool wait_close_release) {
   }
 }
 
-inline void EnterWizardLocked(State& s, int preferred_profile) {
-  for (int i = 0; i < 3; ++i) s.working_profiles[i] = dwg2::input::Get(i);
-  s.wiz_profile = std::clamp(preferred_profile, 0, 2);
-  s.wiz_cursor = 0;
-  s.wiz_scroll = 0;
-  s.capturing_action = -1;
-  capturing.store(false, std::memory_order_release);
-  s.view = View::kControlsWizard;
-}
-
 inline void BeginCaptureLocked(State& s, int action_idx, uint64_t now_ms) {
   s.capturing_action = std::clamp(action_idx, 0, dwg2::input::Count - 1);
   capturing.store(true, std::memory_order_release);
@@ -665,24 +743,31 @@ inline void BeginCaptureLocked(State& s, int action_idx, uint64_t now_ms) {
 
 inline bool TrySaveWizard(State& s, const Actions& act, uint64_t now_ms) {
   std::array<dwg2::input::Profile, 3> copy;
+  bool inv_y = false;
+  bool inv_x = true;
   int lang = kLangEnglish;
   {
     std::lock_guard lock(s.mutex);
     copy = s.working_profiles;
+    inv_y = s.working_camera_invert_y;
+    inv_x = s.working_camera_invert_x;
     lang = s.active_language;
   }
   const auto& t = l10n::Get(lang);
   std::string err;
   bool ok = true;
   if (act.save_controls) {
-    err = act.save_controls(copy);
+    err = act.save_controls(copy, inv_y, inv_x);
     ok = err.empty();
   } else {
-    ok = dwg2::input::SavePlayerControls(copy);
+    ok = dwg2::input::SavePlayerControls(copy, inv_y, inv_x);
     if (!ok) err = t.toast_save_err;
   }
   if (ok) {
     for (int i = 0; i < 3; ++i) dwg2::input::Set(i, copy[i]);
+    dwg2::input::invert_camera_y.store(inv_y, std::memory_order_relaxed);
+    dwg2::input::invert_camera_x.store(inv_x, std::memory_order_relaxed);
+    dwg2::input::generation.fetch_add(1);
   }
   std::lock_guard lock(s.mutex);
   SetToastLocked(s, ok ? t.toast_saved_controls : err, now_ms);
@@ -787,6 +872,12 @@ inline void ExecuteCommand(const Command& cmd, const Actions& act, uint64_t now_
       break;
     case PendingOp::kSetPrompts:
       if (act.set_prompts) toast = act.set_prompts(cmd.ival);
+      {
+        auto& s = GetState();
+        std::lock_guard lock(s.mutex);
+        s.prompt_choice = cmd.ival;
+        SyncControlsProfileLocked(s, act);
+      }
       break;
     case PendingOp::kApplyVoiceAndRestart:
       if (act.apply_voice_language) toast = act.apply_voice_language(cmd.ival);
@@ -816,6 +907,12 @@ inline void ExecuteCommand(const Command& cmd, const Actions& act, uint64_t now_
       break;
     case PendingOp::kResetDefaults:
       if (act.reset_defaults) toast = act.reset_defaults();
+      {
+        auto& s = GetState();
+        std::lock_guard lock(s.mutex);
+        ReloadControlsWorkingLocked(s);
+        SyncControlsProfileLocked(s, act);
+      }
       break;
     case PendingOp::kCheckUpdates:
       if (act.check_updates) toast = act.check_updates();
@@ -902,7 +999,7 @@ inline constexpr bool IsConfirmModalView(View v) {
 }
 
 inline Command BuildMainActivateLocked(State& s, int item, const Actions& act,
-                                       int preferred_profile, uint64_t now_ms = 0) {
+                                       int /*preferred_profile*/, uint64_t now_ms = 0) {
   static constexpr int kFpsOpts[3] = {60, 120, 0};
   switch (item) {
     case kRestart:
@@ -953,9 +1050,6 @@ inline Command BuildMainActivateLocked(State& s, int item, const Actions& act,
       return {PendingOp::kSetPrompts, false,
               StepChoice(dwg2::prompts::kMenuOrder, 9, cur, 1, true)};
     }
-    case kConfigureControls:
-      EnterWizardLocked(s, preferred_profile);
-      return {};
     case kVoiceLanguage:
       ActivateVoiceChoiceLocked(s, now_ms);
       return {};
@@ -1109,6 +1203,7 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
     }
     if (v_step != 0) {
       if (s.tab == MainTab::kAchievements) StepAchievementsLocked(s, v_step, act);
+      else if (s.tab == MainTab::kControls) StepControlsLocked(s, v_step);
       else s.focus = s.tab == MainTab::kDisplay ? StepMainFocus(kDisplayItems, s.focus, v_step)
                                                  : StepMainFocus(kGeneralItems, s.focus, v_step);
     }
@@ -1118,7 +1213,8 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
     }
     if (h_step != 0) {
       if (h_step < 0 && (s.focus == kPause || s.focus == kCheckUpdates ||
-                         s.focus == kConfigureControls || s.focus == kAchievementEntry)) {
+                         s.focus == kControlsRow || s.focus == kControlsDefaults ||
+                         s.focus == kAchievementEntry)) {
         s.tabs_focused = true;
         return {};
       }
@@ -1130,9 +1226,57 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
         s.focus = s.focus == kResetDefaults ? kCheckUpdates : kResetDefaults;
         return {};
       }
+      if (s.tab == MainTab::kControls) {
+        if (s.focus == kControlsDeadzone) {
+          int& dz = s.working_profiles[s.wiz_profile].deadzone;
+          dz = std::clamp(dz + h_step * 5, 0, 50);
+          return {};
+        }
+        if (s.focus == kControlsCameraY) {
+          s.working_camera_invert_y = !s.working_camera_invert_y;
+          return {};
+        }
+        if (s.focus == kControlsCameraX) {
+          s.working_camera_invert_x = !s.working_camera_invert_x;
+          return {};
+        }
+        if (s.focus == kControlsDefaults || s.focus == kControlsSave) {
+          s.focus = s.focus == kControlsDefaults ? kControlsSave : kControlsDefaults;
+          return {};
+        }
+      }
       return BuildMainHorizLocked(s, s.focus, h_step, act, now_ms);
     }
+    if (clear_wiz && s.tab == MainTab::kControls && s.focus == kControlsRow &&
+        s.wiz_cursor >= 0 && s.wiz_cursor < dwg2::input::Count) {
+      s.working_profiles[s.wiz_profile].bind[s.wiz_cursor] = {};
+      s.working_profiles[s.wiz_profile].alternate[s.wiz_cursor] = {};
+      SetToastLocked(s, l10n::Get(s.active_language).toast_cleared, now_ms);
+      return {};
+    }
     if (confirm) {
+      if (s.tab == MainTab::kControls) {
+        if (s.focus == kControlsRow && s.wiz_cursor >= 0 && s.wiz_cursor < dwg2::input::Count) {
+          BeginCaptureLocked(s, s.wiz_cursor, now_ms);
+          return {};
+        }
+        if (s.focus == kControlsCameraY) {
+          s.working_camera_invert_y = !s.working_camera_invert_y;
+          return {};
+        }
+        if (s.focus == kControlsCameraX) {
+          s.working_camera_invert_x = !s.working_camera_invert_x;
+          return {};
+        }
+        if (s.focus == kControlsDefaults) {
+          s.working_profiles[s.wiz_profile] = dwg2::input::Defaults(s.wiz_profile);
+          s.working_camera_invert_y = false;
+          s.working_camera_invert_x = true;
+          SetToastLocked(s, l10n::Get(s.active_language).toast_defaults, now_ms);
+          return {};
+        }
+        if (s.focus == kControlsSave) return {PendingOp::kSaveWizard};
+      }
       return BuildMainActivateLocked(s, s.focus, act, preferred_profile, now_ms);
     }
     return {};
@@ -1233,56 +1377,15 @@ inline Command NavigateLocked(State& s, int v_step, int h_step, bool confirm, bo
     }
     return {};
   }
-
-  // View::kControlsWizard (not capturing)
-  if (back) {
-    s.view = View::kMain;
-    s.focus = kConfigureControls;
-    return {};
-  }
-  if (tab_step != 0) {
-    s.wiz_profile = (s.wiz_profile + tab_step + 3) % 3;
-  }
-  if (v_step != 0) {
-    s.wiz_cursor = (s.wiz_cursor + v_step + kWizItemCount) % kWizItemCount;
-    EnsureWizScrollLocked(s);
-  }
-  if (h_step != 0) {
-    if (s.wiz_cursor == kWizDeadzone) {
-      int& dz = s.working_profiles[s.wiz_profile].deadzone;
-      dz = std::clamp(dz + h_step * 5, 0, 50);
-    } else if (s.wiz_cursor >= kWizDefaults && s.wiz_cursor <= kWizBack) {
-      int idx = s.wiz_cursor - kWizDefaults;
-      s.wiz_cursor = kWizDefaults + ((idx + h_step + 3) % 3);
-    } else {
-      s.wiz_profile = (s.wiz_profile + h_step + 3) % 3;
-    }
-  }
-  if (clear_wiz && s.wiz_cursor >= 0 && s.wiz_cursor < dwg2::input::Count) {
-    s.working_profiles[s.wiz_profile].bind[s.wiz_cursor] = {};
-    s.working_profiles[s.wiz_profile].alternate[s.wiz_cursor] = {};
-    SetToastLocked(s, l10n::Get(s.active_language).toast_cleared, now_ms);
-  }
-  if (confirm) {
-    if (s.wiz_cursor >= 0 && s.wiz_cursor < dwg2::input::Count) {
-      BeginCaptureLocked(s, s.wiz_cursor, now_ms);
-    } else if (s.wiz_cursor == kWizDefaults) {
-      s.working_profiles[s.wiz_profile] = dwg2::input::Defaults(s.wiz_profile);
-      SetToastLocked(s, l10n::Get(s.active_language).toast_defaults, now_ms);
-    } else if (s.wiz_cursor == kWizSave) {
-      return {PendingOp::kSaveWizard};
-    } else if (s.wiz_cursor == kWizBack) {
-      s.view = View::kMain;
-      s.focus = kConfigureControls;
-    }
-  }
   return {};
 }
 
 inline auto NavigationState(const State& s) {
   return std::tuple{IsOpen(), s.view, s.tab, s.focus, s.tabs_focused,
                     s.achievement_recent, s.achievement_cursor, s.confirm_quit_yes, s.wiz_profile,
-                    s.wiz_cursor, s.capturing_action, s.working_profiles[s.wiz_profile].deadzone,
+                    s.wiz_cursor, s.wiz_scroll, s.capturing_action,
+                    s.working_profiles[s.wiz_profile].deadzone,
+                    s.working_camera_invert_y, s.working_camera_invert_x,
                     s.pending_language, s.pending_voice_language, s.pending_fmv_language};
 }
 
@@ -1294,15 +1397,15 @@ inline Command NavigateWithCueLocked(State& s, int v_step, int h_step, bool conf
   }
   const auto before = NavigationState(s);
   const View view = s.view;
-  const bool wizard_action = view == View::kControlsWizard &&
-      ((clear_wiz && s.wiz_cursor < dwg2::input::Count) ||
-       (confirm && s.wiz_cursor == kWizDefaults));
+  const bool controls_action = view == View::kMain && s.tab == MainTab::kControls &&
+      ((clear_wiz && s.focus == kControlsRow) ||
+       (confirm && s.focus == kControlsDefaults));
   auto cmd = NavigateLocked(s, v_step, h_step, confirm, back, clear_wiz, tab_step, act,
                             now_ms, preferred_profile);
-  if (cmd.op == PendingOp::kNone && NavigationState(s) == before && !wizard_action) return cmd;
+  if (cmd.op == PendingOp::kNone && NavigationState(s) == before && !controls_action) return cmd;
   const bool returned = view != View::kMain && s.view == View::kMain && cmd.op == PendingOp::kNone;
   cmd.cue = back || returned ? MenuCue::kBack :
-            confirm || wizard_action ? MenuCue::kConfirm : MenuCue::kMove;
+            confirm || controls_action ? MenuCue::kConfirm : MenuCue::kMove;
   return cmd;
 }
 
@@ -1494,6 +1597,8 @@ inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
     snap.wiz_scroll = s.wiz_scroll;
     snap.capturing_action = s.capturing_action;
     snap.working_profiles = s.working_profiles;
+    snap.working_camera_invert_y = s.working_camera_invert_y;
+    snap.working_camera_invert_x = s.working_camera_invert_x;
     if (!s.toast.empty() && (now_ms == 0 || s.toast_expiry_ms == 0 || now_ms < s.toast_expiry_ms)) {
       snap.toast = s.toast;
       snap.toast_expiry_ms = s.toast_expiry_ms;
@@ -1514,8 +1619,9 @@ inline MenuSnapshot Snapshot(const Actions& act = {}, uint64_t now_ms = 0) {
   snap.turbo = act.turbo ? act.turbo() : false;
   snap.reciprocal_friendship = act.reciprocal_friendship ? act.reciprocal_friendship() : false;
   snap.autosave = act.autosave ? act.autosave() : true;
-  snap.prompt_choice = act.prompt_choice ? act.prompt_choice() : 0;
-  snap.prompt_style = act.prompt_style ? act.prompt_style() : 1;
+  snap.prompt_choice = act.prompt_choice ? act.prompt_choice() : snap.prompt_choice;
+  snap.prompt_style = act.prompt_style ? act.prompt_style() : snap.prompt_style;
+  snap.wiz_profile = ActiveControlsProfile(snap);
   snap.version_text = act.version_text ? act.version_text() : std::string{};
   return snap;
 }
@@ -1837,8 +1943,10 @@ inline void HandleKeyboard(const dwg2::input::Raw& raw, uint64_t now_ms, const A
       }
     }
 
-    const bool go_back = esc_edge || (s.view != View::kControlsWizard && back_edge);
-    const bool clear_wiz = (s.view == View::kControlsWizard) && (del_edge || back_edge);
+    const bool clear_wiz = (s.view == View::kMain && s.tab == MainTab::kControls &&
+                            !s.tabs_focused && s.focus == kControlsRow) &&
+                           (del_edge || back_edge);
+    const bool go_back = esc_edge || (!clear_wiz && back_edge);
     const int tab_step = tab_edge && s.view == View::kMain ? 1 : 0;
     cmd = detail::NavigateWithCueLocked(s, v_step, h_step, enter_edge, go_back,
                                        clear_wiz, tab_step, act, now_ms, 0);
@@ -1868,7 +1976,7 @@ inline bool HitLayoutCurrent(const detail::State& s) {
   return s.hit_view == s.view &&
          (s.view != View::kMain || s.hit_tab == s.tab) &&
          (s.tab != MainTab::kAchievements || s.hit_main_scroll == s.main_scroll) &&
-         (s.view != View::kControlsWizard || s.hit_wiz_scroll == s.wiz_scroll);
+         (s.tab != MainTab::kControls || s.hit_wiz_scroll == s.wiz_scroll);
 }
 
 struct ViewportMetrics {
@@ -1918,7 +2026,8 @@ inline void HandleMouseMove(float vx, float vy, const Actions& act = {}) {
       const float t = SliderFraction(vx, s.drag_rect);
       const int pct = int(std::lround(t * 20.0f)) * 5;
       cmd = {detail::PendingOp::kSetFov, false, pct};
-    } else if (s.dragging_hit == kHitWizDeadzone && s.view == View::kControlsWizard) {
+    } else if (s.dragging_hit == kHitWizDeadzone && s.view == View::kMain &&
+               s.tab == MainTab::kControls) {
       const float t = SliderFraction(vx, s.drag_rect);
       s.working_profiles[s.wiz_profile].deadzone = int(std::lround(t * 50.0f));
       return;
@@ -1954,8 +2063,9 @@ inline void HandleMouseMove(float vx, float vy, const Actions& act = {}) {
           s.confirm_quit_yes = true;
         } else if (r.id == kHitQuitNo && detail::IsConfirmModalView(s.view)) {
           s.confirm_quit_yes = false;
-        } else if (r.id == kHitWizRow && s.view == View::kControlsWizard && r.sub >= 0 &&
-                   r.sub < dwg2::input::Count) {
+        } else if (r.id == kHitWizRow && s.view == View::kMain && s.tab == MainTab::kControls &&
+                   r.sub >= 0 && r.sub < dwg2::input::Count) {
+          s.focus = kControlsRow;
           s.wiz_cursor = r.sub;
         }
         break;
@@ -2087,50 +2197,49 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
                                                 true, false, false, 0, act, now_ms, 0);
           }
           break;
-        case kHitWizPrevProfile:
-          if (s.view == View::kControlsWizard) s.wiz_profile = (s.wiz_profile + 2) % 3;
-          break;
-        case kHitWizNextProfile:
-          if (s.view == View::kControlsWizard) s.wiz_profile = (s.wiz_profile + 1) % 3;
-          break;
-        case kHitWizProfileTab:
-          if (s.view == View::kControlsWizard && r.sub >= 0 && r.sub <= 2) {
-            s.wiz_profile = r.sub;
-          }
-          break;
         case kHitWizRow:
-          if (s.view == View::kControlsWizard && r.sub >= 0 && r.sub < dwg2::input::Count) {
+          if (s.view == View::kMain && s.tab == MainTab::kControls &&
+              r.sub >= 0 && r.sub < dwg2::input::Count) {
+            s.focus = kControlsRow;
             s.wiz_cursor = r.sub;
             detail::EnsureWizScrollLocked(s);
             detail::BeginCaptureLocked(s, r.sub, now_ms);
           }
           break;
         case kHitWizDeadzone:
-          if (s.view == View::kControlsWizard) {
-            s.wiz_cursor = kWizDeadzone;
+          if (s.view == View::kMain && s.tab == MainTab::kControls) {
+            s.focus = kControlsDeadzone;
             s.dragging_hit = kHitWizDeadzone;
             s.drag_rect = r;
             const float t = SliderFraction(vx, r);
             s.working_profiles[s.wiz_profile].deadzone = int(std::lround(t * 50.0f));
           }
           break;
+        case kHitWizCameraY:
+          if (s.view == View::kMain && s.tab == MainTab::kControls) {
+            s.focus = kControlsCameraY;
+            s.working_camera_invert_y = (r.sub != 0);
+          }
+          break;
+        case kHitWizCameraX:
+          if (s.view == View::kMain && s.tab == MainTab::kControls) {
+            s.focus = kControlsCameraX;
+            s.working_camera_invert_x = (r.sub != 0);
+          }
+          break;
         case kHitWizDefaults:
-          if (s.view == View::kControlsWizard) {
-            s.wiz_cursor = kWizDefaults;
+          if (s.view == View::kMain && s.tab == MainTab::kControls) {
+            s.focus = kControlsDefaults;
             s.working_profiles[s.wiz_profile] = dwg2::input::Defaults(s.wiz_profile);
+            s.working_camera_invert_y = false;
+            s.working_camera_invert_x = true;
             detail::SetToastLocked(s, l10n::Get(s.active_language).toast_defaults, now_ms);
           }
           break;
         case kHitWizSave:
-          if (s.view == View::kControlsWizard) {
-            s.wiz_cursor = kWizSave;
+          if (s.view == View::kMain && s.tab == MainTab::kControls) {
+            s.focus = kControlsSave;
             cmd = {detail::PendingOp::kSaveWizard};
-          }
-          break;
-        case kHitWizBack:
-          if (s.view == View::kControlsWizard) {
-            s.view = View::kMain;
-            s.focus = kConfigureControls;
           }
           break;
         default:
@@ -2138,17 +2247,16 @@ inline bool HandleMouseDown(float vx, float vy, const Actions& act, uint64_t now
           break;
       }
       if (handled) {
-        const bool defaults = hit_id == kHitWizDefaults && s.view == View::kControlsWizard;
+        const bool defaults =
+            hit_id == kHitWizDefaults && s.view == View::kMain && s.tab == MainTab::kControls;
         if (!cmd.cue && (cmd.op != detail::PendingOp::kNone || defaults ||
                          detail::NavigationState(s) != before)) {
           switch (hit_id) {
-            case kHitClose:
-            case kHitWizBack: cmd.cue = MenuCue::kBack; break;
+            case kHitClose: cmd.cue = MenuCue::kBack; break;
             case kHitMainTab:
             case kHitAchievementRow:
-            case kHitWizPrevProfile:
-            case kHitWizNextProfile:
-            case kHitWizProfileTab: cmd.cue = MenuCue::kMove; break;
+            case kHitWizCameraY:
+            case kHitWizCameraX: cmd.cue = MenuCue::kMove; break;
             default: cmd.cue = MenuCue::kConfirm; break;
           }
         }
@@ -2183,7 +2291,7 @@ inline void HandleMouseWheel(float delta, const Actions& act = {}) {
           s.achievement_cursor = std::clamp(s.achievement_cursor + step, scroll,
                                             scroll + kAchievementVisibleRows - 1);
       }
-    } else if (s.view == View::kControlsWizard && s.capturing_action < 0) {
+    } else if (s.view == View::kMain && s.tab == MainTab::kControls && s.capturing_action < 0) {
       const int max_scroll = std::max(0, dwg2::input::Count - kWizVisibleRows);
       const int old_scroll = s.wiz_scroll;
       s.wiz_scroll = std::clamp(s.wiz_scroll + step, 0, max_scroll);

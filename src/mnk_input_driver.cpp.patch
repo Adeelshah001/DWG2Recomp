@@ -8,7 +8,7 @@
  #include <rex/input/mnk/mnk_input_driver.h>
  
  #include <rex/cvar.h>
-@@ -262,7 +263,7 @@
+@@ -262,7 +263,7 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
    // Mouse look is opt in. Without this gate, keyboard input alone would hide
    // and lock the cursor, breaking the ImGui overlays.
    QueueMouseCaptureUpdate(IsEnabled() && REXCVAR_GET(mnk_mouse) && IsMouseLookActive() &&
@@ -17,11 +17,10 @@
  
    if (!is_active() || !has_focus_) {
      if (out_state) {
-@@ -273,6 +274,24 @@
-   }
+@@ -274,6 +275,24 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
  
    std::lock_guard lock(state_mutex_);
-+
+ 
 +  if (!REXCVAR_GET(mnk_mouse)) {
 +    ++packet_number_; mouse_dx_=0; mouse_dy_=0;
 +    if(out_state) {
@@ -39,10 +38,21 @@
 +    }
 +    return X_ERROR_SUCCESS;
 +  }
- 
++
    uint16_t buttons = 0;
    if (IsBindPressed(key_down_, REXCVAR_GET(keybind_a)))
-@@ -374,6 +393,9 @@
+     buttons |= X_INPUT_GAMEPAD_A;
+@@ -347,6 +366,9 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+     return static_cast<int16_t>(std::clamp(v, (int32_t)INT16_MIN, (int32_t)INT16_MAX));
+   };
+ 
++  if (dwg2::input::invert_camera_x.load(std::memory_order_relaxed)) rx = -rx;
++  if (dwg2::input::invert_camera_y.load(std::memory_order_relaxed)) ry = -ry;
++
+   packet_number_++;
+ 
+   if (out_state) {
+@@ -374,6 +396,9 @@ X_RESULT MnkInputDriver::GetDeviceKeystroke(DeviceId id, uint32_t flags,
    if (!IsEnabled() || id != kMnkDevice) {
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }

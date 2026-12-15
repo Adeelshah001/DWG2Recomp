@@ -39,6 +39,7 @@
 +#include "fractional_msaa_bytecode.h"
 +#include "fractional_depth_msaa_bytecode.h"
 +#include "ui_atlas.h"
++#include "ui_2d_fingerprints.h"
 +#include "keyboard_art.h"
  /**
   ******************************************************************************
@@ -183,16 +184,17 @@
 +      }
 +    }
 +  } else if (IsDrawResolutionScaled() && Dwg2HudCorrection() && atlas && !texture_util::IsAnySignSigned(active->swizzled_signs)) {
-+    if (atlas->dwg2_atlas_kind) {
-+      // Atlas-only point sampling prevents neighboring sprite/alpha texels from
-+      // bleeding across UV boundaries at higher internal scales. World textures
-+      // retain their original filtering. Native 1x also retains original filtering.
++    if (atlas->dwg2_atlas_kind || (atlas->dwg2_ui_flags_ & dwg2::ui2d::kSharp)) {
++      // Sharp UI/HUD/menu/minimap/font atlases use point sampling + edge clamp at
++      // higher internal scales so interior sprite borders and gutters never bleed.
 +      parameters.mag_linear = parameters.min_linear = parameters.mip_linear = 0;
 +      parameters.aniso_filter = xenos::AnisoFilter::kDisabled;
 +      parameters.mip_min_level = 0;
 +      parameters.mip_base_map = 1;
 +      parameters.clamp_x = parameters.clamp_y = xenos::ClampMode::kClampToEdge;
-+    } else if (atlas->dwg2_hd_entry_ != UINT32_MAX || atlas->dwg2_ui_clamp_) {
++    } else if ((atlas->dwg2_ui_flags_ & dwg2::ui2d::kClamp) || atlas->dwg2_hd_entry_ != UINT32_MAX) {
++      parameters.mip_min_level = 0;
++      parameters.mip_base_map = 1;
 +      parameters.clamp_x = parameters.clamp_y = xenos::ClampMode::kClampToEdge;
 +    }
 +  }

@@ -271,11 +271,20 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   constexpr auto opaque_box = Rgba(21, 5, 8, 255);
   constexpr Box whole{0, 0, 1, 1};
   const auto& t = l10n::Get(snap.language);
-  const bool wizard = snap.view == View::kControlsWizard;
   const bool extracting = snap.view == View::kExtractingFmv;
   const bool downloading_hd = snap.view == View::kDownloadingHdPack;
   const bool busy_modal = extracting || downloading_hd;
   const bool modal = busy_modal || detail::IsConfirmModalView(snap.view);
+  const float edge = (width - std::min(width - 64, 1184.0f)) / 2;
+  const float left = edge + 26, right = width - left;
+  const float center = width / 2;
+  constexpr auto white = Rgba(255, 255, 255);
+  constexpr auto pink = Rgba(255, 135, 237);
+  const float rail = width / 3;
+  const float content = rail + 36;
+  const float detail = content + (right - content) * 0.41f;
+  const bool display = snap.tab == MainTab::kDisplay;
+  const auto focused = [&](int item) { return !modal && !snap.tabs_focused && snap.focus == item; };
   auto register_hit = [&](Box box, int id, int sub) {
     if (!modal || (!busy_modal && (id == kHitQuitYes || id == kHitQuitNo))) hit(box, id, sub);
   };
@@ -335,17 +344,6 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
     }
     register_hit(track.Inset(-kSliderThumbRadius, 0), hit_id, 0);
   };
-
-  const float edge = (width - std::min(width - 64, 1184.0f)) / 2;
-  const float left = edge + 26, right = width - left;
-  const float center = width / 2;
-  constexpr auto white = Rgba(255, 255, 255);
-  constexpr auto pink = Rgba(255, 135, 237);
-  const float rail = width / 3;
-  const float content = rail + 36;
-  const float detail = content + (right - content) * 0.41f;
-  const bool display = snap.tab == MainTab::kDisplay;
-  const auto focused = [&](int item) { return !modal && !snap.tabs_focused && snap.focus == item; };
   // Exactly one translucent layer over gameplay, including during confirmations.
   const Box screen{0, 0, width, 720};
   if (!texture(kTexMenuField, screen, whole, Rgba(255, 255, 255, 128)))
@@ -356,7 +354,7 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   fill({rail + 68, 63, width, 65}, rule);
   const Box title_box{left - 16, 35, rail + 26, 82};
   framed(title_box, rule, opaque_box);
-  label({left, 37, rail + 20, 80}, wizard ? t.title_wizard : t.title_main, 1.44f, white);
+  label({left, 37, rail + 20, 80}, t.title_main, 1.44f, white);
   if (!fps_status.empty()) {
     const Box fps_box{std::max(rail + 72.0f, right - 364.0f), 22, right - 162, 58};
     framed(fps_box, rule, opaque_box);
@@ -364,26 +362,25 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   }
   const Box close_box{right - 154, 22, right + 14, 58};
   framed(close_box, rule, opaque_box);
-  label(close_box.Inset(10, 2),
-        wizard ? std::string(t.back) : l10n::FormatClose(snap.language, snap.prompt_style),
+  label(close_box.Inset(10, 2), l10n::FormatClose(snap.language, snap.prompt_style),
         0.82f, ink, Align::kCenter);
-  register_hit(close_box, wizard ? kHitWizBack : kHitClose, 0);
+  register_hit(close_box, kHitClose, 0);
 
   auto page = [&](int index, float y, std::string_view name) {
-    const bool active = index == (wizard ? snap.wiz_profile : int(snap.tab));
-    const Box b{left - 16, y, rail - 16, y + 60};
+    const bool active = index == int(snap.tab);
+    const Box b{left - 16, y, rail - 16, y + 50};
     framed(b, rule, opaque_box);
     if (active && !modal) {
-      if (!texture(kTexGlowBeam, {0, y - 18, rail + 24, y + 106},
+      if (!texture(kTexGlowBeam, {0, y - 16, rail + 24, y + 92},
                    {0, 0, 0.80f, 0.65f}, white))
-        fill({b.x0, y + 52, b.x1, y + 55}, pink);
-      if (!wizard && snap.tabs_focused)
+        fill({b.x0, y + 43, b.x1, y + 46}, pink);
+      if (snap.tabs_focused)
         frame_edges(kTexFocusRing, b.Inset(0, 3), 12, 40.f / 64);
     }
-    texture(kTexDivider, {b.x0, y + 50, b.x1, y + 54}, whole, white);
-    label({b.x0 + 8, y + 2, b.x1 - 8, y + 50}, name, active ? 1.48f : 1.22f,
-          active ? (!wizard && snap.tabs_focused && !modal ? pink : white) : accent, Align::kCenter);
-    register_hit(b, wizard ? kHitWizProfileTab : kHitMainTab, index);
+    texture(kTexDivider, {b.x0, y + 42, b.x1, y + 46}, whole, white);
+    label({b.x0 + 8, y + 2, b.x1 - 8, y + 42}, name, active ? 1.38f : 1.16f,
+          active ? (snap.tabs_focused && !modal ? pink : white) : accent, Align::kCenter);
+    register_hit(b, kHitMainTab, index);
   };
   panel_frame({content - 14, 92, right + 14, 645}, rule, Rgba(20, 4, 6, 156));
   auto option_frame = [&](Box box, bool active, bool opaque = false) {
@@ -402,62 +399,13 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
     label(footer.Inset(14, 3), msg, 0.78f, color, Align::kRight);
   };
 
-  if (wizard) {
-    page(0, 150, t.wiz_keyboard);
-    page(1, 216, "PS");
-    page(2, 282, "Xbox");
-    const float mid = (left + rail - 28) / 2;
-    command({mid - 74, 368, mid - 6, 405}, "<", kHitWizPrevProfile, false, 0, true);
-    command({mid + 6, 368, mid + 74, 405}, ">", kHitWizNextProfile, false, 0, true);
-    const bool capturing = snap.capturing_action >= 0;
-    const auto& profile = snap.working_profiles[snap.wiz_profile];
-    const Box table{content, 106, right - 18, 502};
-    const float pitch = table.Height() / kWizVisibleRows;
-    const float split = table.x0 + table.Width() * 0.42f;
-    for (int row = 0; row < kWizVisibleRows; ++row) {
-      const int item = snap.wiz_scroll + row;
-      if (item >= dwg2::input::Count) break;
-      const float y = table.y0 + row * pitch;
-      const Box box{table.x0, y, table.x1, y + pitch - 7};
-      const bool active = snap.capturing_action == item;
-      const bool selected = snap.wiz_cursor == item || active;
-      option_frame(box, selected);
-      label({box.x0 + 12, box.y0, split - 10, box.y1}, t.actions[item]);
-      std::string binding = active ? std::string(t.wiz_waiting)
-                                  : BindingLabel(profile.bind[item], snap.wiz_profile, snap.language);
-      if (!active && profile.alternate[item].kind != 0)
-        binding += " / " + BindingLabel(profile.alternate[item], snap.wiz_profile, snap.language);
-      label({split + 10, box.y0, box.x1 - 12, box.y1}, binding, 0.80f,
-            selected ? pink : ink, Align::kRight);
-      register_hit(box, kHitWizRow, item);
-    }
-    const float step = (table.Height() - 7) / float(dwg2::input::Count);
-    const float y = table.y0 + snap.wiz_scroll * step;
-    fill({right - 6, table.y0, right, table.y1 - 7}, cell);
-    const Box thumb{right - 6, y, right, y + step * kWizVisibleRows};
-    fill(thumb, pink);
-    texture(kTexScrollBar, thumb, whole, white);
-    const Box deadzone{content, 513, right, 565};
-    option_frame(deadzone, snap.wiz_cursor == kWizDeadzone);
-    const float track = content + deadzone.Width() * 0.30f;
-    label({content + 12, deadzone.y0, track - 10, deadzone.y1},
-          l10n::FormatDeadzone(snap.language, profile.deadzone));
-    gauge({track, 524, right - 12, 554}, profile.deadzone, 50, kHitWizDeadzone);
-    const Box buttons{content, 593, right, 631};
-    command(buttons.Column(0, 3, 10), t.wiz_defaults, kHitWizDefaults, snap.wiz_cursor == kWizDefaults);
-    command(buttons.Column(1, 3, 10), t.wiz_save, kHitWizSave, snap.wiz_cursor == kWizSave);
-    command(buttons.Column(2, 3, 10), t.back, kHitWizBack, snap.wiz_cursor == kWizBack);
-    const auto hint = capturing ? t.wiz_press_input : t.wiz_hint;
-    footer_bar(snap.toast.empty() ? hint : snap.toast, capturing ? pink : ink);
-    return;
-  }
-
   const auto& ach = kAchievementLabels[LanguageIndex(snap.language)];
-  page(int(MainTab::kDisplay), 150, t.grp_display);
-  page(int(MainTab::kGeneral), 216, t.tab_general);
-  page(int(MainTab::kAchievements), 282, ach.tab);
+  page(int(MainTab::kDisplay), 132, t.grp_display);
+  page(int(MainTab::kGeneral), 192, t.tab_general);
+  page(int(MainTab::kControls), 252, t.tab_controls);
+  page(int(MainTab::kAchievements), 312, ach.tab);
   if (!modal) {
-    const Box hint_box{left - 16, 358, rail - 16, 396};
+    const Box hint_box{left - 16, 374, rail - 16, 410};
     framed(hint_box, rule, opaque_box);
     label(hint_box.Inset(8, 4), l10n::FormatTabs(snap.language, snap.prompt_style),
           0.70f, muted, Align::kCenter);
@@ -589,23 +537,8 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
           label(note.Inset(12, 0), t.autosave_note, 0.70f, muted);
           break;
         }
-        case kButtonPrompts: {
-          const std::string prompt_text =
-              snap.prompt_choice == 0
-                  ? (std::string(t.prompt_auto) + " (" +
-                     l10n::PromptStyleLabel(snap.language, snap.prompt_style) + ")")
-                  : l10n::PromptStyleLabel(snap.language, snap.prompt_choice);
-          cycle_row(kButtonPrompts, t.button_prompts, prompt_text, kHitPromptChoice, gap);
+        case kButtonPrompts:
           break;
-        }
-        case kConfigureControls: {
-          const Box config = row(kConfigureControls, h, gap);
-          label({content + 12, config.y0 + 4, config.x1 - 42, config.y1 - 4},
-                t.configure_controls);
-          label({config.x1 - 34, config.y0 + 4, config.x1 - 8, config.y1 - 4}, ">", 0.85f, accent,
-                Align::kCenter);
-          break;
-        }
         case kVoiceLanguage:
           cycle_row(kVoiceLanguage, t.voice_language_label,
                     l10n::VoiceLanguageName(snap.language, snap.pending_voice_language),
@@ -623,8 +556,80 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
       }
     }
   };
+  const bool controls_capturing =
+      snap.tab == MainTab::kControls && snap.capturing_action >= 0;
   if (display) draw_rows(kDisplayItems);
   else if (snap.tab == MainTab::kGeneral) draw_rows(kGeneralItems);
+  else if (snap.tab == MainTab::kControls) {
+    const int active_profile = ActiveControlsProfile(snap);
+    const auto& profile = snap.working_profiles[active_profile];
+    {
+      const Box box{content, 158, right, 196};
+      option_frame(box, focused(kButtonPrompts));
+      register_hit(box, kHitMainRow, kButtonPrompts);
+      label({content + 12, box.y0 + 4, detail - 8, box.y1 - 4}, t.button_prompts);
+      const std::string prompt_text =
+          snap.prompt_choice == 0
+              ? (std::string(t.prompt_auto) + " (" +
+                 l10n::PromptStyleLabel(snap.language, snap.prompt_style) + ")")
+              : l10n::PromptStyleLabel(snap.language, snap.prompt_choice);
+      const Box choices{detail, box.y0 + 5, right - 6, box.y1 - 5};
+      constexpr float kArrowWidth = 42.0f;
+      arrow({choices.x0, choices.y0, choices.x0 + kArrowWidth, choices.y1}, "<", kHitPromptChoice, -1);
+      const Box val_box{choices.x0 + kArrowWidth + 6.0f, choices.y0,
+                        choices.x1 - kArrowWidth - 6.0f, choices.y1};
+      framed(val_box, line, button);
+      label(val_box.Inset(8, 3), prompt_text, 0.77f, ink, Align::kCenter);
+      arrow({choices.x1 - kArrowWidth, choices.y0, choices.x1, choices.y1}, ">", kHitPromptChoice, -2);
+    }
+    const Box table{content, 204, right - 18, 444};
+    const float pitch = table.Height() / kWizVisibleRows;
+    const float split = table.x0 + table.Width() * 0.42f;
+    for (int row = 0; row < kWizVisibleRows; ++row) {
+      const int item = snap.wiz_scroll + row;
+      if (item >= dwg2::input::Count) break;
+      const float ry = table.y0 + row * pitch;
+      const Box box{table.x0, ry, table.x1, ry + pitch - 6};
+      const bool active = controls_capturing && snap.capturing_action == item;
+      const bool selected = (focused(kControlsRow) && snap.wiz_cursor == item) || active;
+      option_frame(box, selected);
+      label({box.x0 + 12, box.y0, split - 10, box.y1}, t.actions[item]);
+      std::string binding = active ? std::string(t.wiz_waiting)
+                                  : BindingLabel(profile.bind[item], active_profile, snap.language);
+      if (!active && profile.alternate[item].kind != 0)
+        binding += " / " + BindingLabel(profile.alternate[item], active_profile, snap.language);
+      label({split + 10, box.y0, box.x1 - 12, box.y1}, binding, 0.78f,
+            selected ? pink : ink, Align::kRight);
+      register_hit(box, kHitWizRow, item);
+    }
+    const float step = (table.Height() - 6) / float(dwg2::input::Count);
+    const float ty = table.y0 + snap.wiz_scroll * step;
+    fill({right - 6, table.y0, right, table.y1 - 6}, cell);
+    const Box thumb{right - 6, ty, right, ty + step * kWizVisibleRows};
+    fill(thumb, pink);
+    texture(kTexScrollBar, thumb, whole, white);
+    const Box deadzone{content, 451, right, 491};
+    option_frame(deadzone, focused(kControlsDeadzone));
+    const float track = content + deadzone.Width() * 0.30f;
+    label({content + 12, deadzone.y0, track - 10, deadzone.y1},
+          l10n::FormatDeadzone(snap.language, profile.deadzone));
+    gauge({track, 457, right - 12, 485}, profile.deadzone, 50, kHitWizDeadzone);
+    auto camera_row = [&](Box box, std::string_view title, bool inverted, int focus_id, int hit_id) {
+      option_frame(box, focused(focus_id));
+      const Box options{right - std::min(300.f, box.Width() * 0.44f), box.y0 + 3, right - 6, box.y1 - 3};
+      label({content + 12, box.y0 + 3, options.x0 - 8, box.y1 - 3}, title);
+      const Box std_box = options.Column(0, 2, 6);
+      const Box rev_box = options.Column(1, 2, 6);
+      label(std_box, t.wiz_cam_standard, 0.79f, !inverted ? pink : Rgba(176, 164, 164), Align::kCenter);
+      label(rev_box, t.wiz_cam_reverse, 0.79f, inverted ? pink : Rgba(176, 164, 164), Align::kCenter);
+      register_hit(std_box, hit_id, 0);
+      register_hit(rev_box, hit_id, 1);
+    };
+    camera_row({content, 498, right, 536}, t.wiz_camera_y, snap.working_camera_invert_y,
+               kControlsCameraY, kHitWizCameraY);
+    camera_row({content, 542, right, 580}, t.wiz_camera_x, snap.working_camera_invert_x,
+               kControlsCameraX, kHitWizCameraX);
+  }
   else {
     const Box sort = next_row(38, 12);
     option_frame(sort, focused(kAchievementSort));
@@ -645,15 +650,15 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
           points += item.gamerscore;
         }
       }
-      const Box summary{left - 16, 414, rail - 16, 535};
+      const Box summary{left - 16, 424, rail - 16, 538};
       framed(summary, rule, opaque_box);
-      label({summary.x0 + 8, 420, summary.x1 - 8, 459},
+      label({summary.x0 + 8, 430, summary.x1 - 8, 467},
             std::to_string(earned) + " / " + std::to_string(count) + "  " + ach.unlocked,
             0.91f, ink, Align::kCenter);
-      const Box track{summary.x0 + 16, 467, summary.x1 - 16, 475};
+      const Box track{summary.x0 + 16, 474, summary.x1 - 16, 482};
       fill(track, cell);
       if (earned) fill({track.x0, track.y0, track.x0 + track.Width() * earned / count, track.y1}, accent);
-      label({summary.x0 + 8, 484, summary.x1 - 8, 522},
+      label({summary.x0 + 8, 490, summary.x1 - 8, 526},
             std::to_string(points) + " / " + std::to_string(possible) + " G",
             0.91f, accent, Align::kCenter);
 
@@ -697,8 +702,13 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
   }
 
   const Box buttons{content, 593, right, 631};
-  action(buttons.Column(0, 2, 10), kCheckUpdates, t.check_updates);
-  action(buttons.Column(1, 2, 10), kResetDefaults, t.reset_defaults);
+  if (snap.tab == MainTab::kControls) {
+    command(buttons.Column(0, 2, 10), t.wiz_defaults, kHitWizDefaults, focused(kControlsDefaults));
+    command(buttons.Column(1, 2, 10), t.wiz_save, kHitWizSave, focused(kControlsSave));
+  } else {
+    action(buttons.Column(0, 2, 10), kCheckUpdates, t.check_updates);
+    action(buttons.Column(1, 2, 10), kResetDefaults, t.reset_defaults);
+  }
   const Box about_box{left - 16, 566, rail - 16, 639};
   framed(about_box, rule, opaque_box);
   label({about_box.x0 + 12, 572, about_box.x1 - 8, 603}, t.grp_about, 0.91f, accent);
@@ -706,7 +716,11 @@ void DrawMenuLayout(const MenuSnapshot& snap, float width, std::string_view fps_
                                  " / " + t.made_by;
   label({about_box.x0 + 12, 604, about_box.x1 - 8, 631}, about_text, 0.72f, muted);
   if (!modal) {
-    footer_bar(snap.toast.empty() ? t.footer_hint : snap.toast, ink);
+    const auto default_footer =
+        snap.tab == MainTab::kControls ? (controls_capturing ? t.wiz_press_input : t.wiz_hint)
+                                       : t.footer_hint;
+    footer_bar(snap.toast.empty() ? default_footer : snap.toast,
+               controls_capturing ? pink : ink);
   }
 
   if (modal) {
