@@ -1,0 +1,51 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Dynasty Warriors: Gundam 2",
+  "wikidata": "Q683422",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": [
+    {
+      "region": "USA"
+    },
+    {
+      "region": "Europe"
+    },
+    {
+      "region": "Japan"
+    }
+  ],
+  "project": "DWG2Recomp",
+  "status": "released",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "ReXGlue",
+  "approach": "Static recompilation of the original Xbox 360 executable with ReXGlue.",
+  "maintainers": [
+    {
+      "name": "Adeelshah001",
+      "link": "https://github.com/Adeelshah001"
+    }
+  ],
+  "links": [
+    {
+      "label": "Latest release",
+      "url": "https://github.com/Adeelshah001/DWG2Recomp/releases/latest"
+    },
+    {
+      "label": "Ko-fi",
+      "url": "https://ko-fi.com/adeelshah"
+    },
+    {
+      "label": "Report bugs and request features",
+      "url": "https://github.com/Adeelshah001/DWG2Recomp/issues"
+    }
+  ],
+  "help": [
+    "Bug reporting",
+    "Compatibility testing",
+    "Performance improvements"
+  ],
+  "notes": "An unofficial native PC recompilation of Dynasty Warriors: Gundam 2 and Gundam Musou 2, supporting original USA, European and Japanese Xbox 360 ISO images. Features enhanced resolution, optional HD textures, customizable controls, local achievement tracking, multilingual menus, dual audio and quality-of-life improvements. Developed entirely using AI. Requires Windows 10 or 11 (64-bit) and a legally obtained original game image. Title updates and modified images are not supported. No game files are included."
+}
