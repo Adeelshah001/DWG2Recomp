@@ -45,7 +45,7 @@
 ## Systemanforderungen
 
 - Windows 10 oder 11, 64 Bit.
-- Eine x86-64-v3-CPU und eine DirectX-12-fähige GPU.
+- Eine x86-64-v2-CPU und eine DirectX-12-fähige GPU.
 - Deine eigenen, legal erworbenen, originalen **Xbox-360-ISO-Datei(en) für USA, Europa (*Dynasty Warriors: Gundam 2*) oder Japan (*Gundam Musou 2*)**. Titel-Updates und modifizierte Abbilder werden von dieser Version nicht unterstützt.
 - Ein beschreibbarer lokaler Ordner mit Platz für importierte Spieldaten und temporäre Installationsdateien.
 

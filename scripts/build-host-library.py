@@ -43,7 +43,8 @@ CODEGEN = [
     '-fno-char8_t',
     '-fno-strict-aliasing',
     '-ffp-model=strict',
-    '-march=x86-64-v3',
+    '-march=x86-64-v2',
+    '-msse4.1',
 ]
 # Relative include roots inside the prepared SDK, in the order the shipped
 # host object was compiled with.

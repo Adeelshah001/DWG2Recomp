@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
@@ -114,6 +115,9 @@ internal static class PortableBuild {
         if(!File.Exists(marker) || !File.Exists(exe)) return false;
         var r=Load();string[] state=File.ReadAllLines(marker);
         if(state.Length!=3 || state[0]!=r.buildId || state[1]!=actualHash) return false;
+        string archMarker=Path.Combine(Launcher.Root,"bin",hashIsJp?"portable-arch-jp.txt":"portable-arch.txt");
+        if(File.Exists(archMarker) && String.Equals(File.ReadAllText(archMarker).Trim(),"x86-64-v3",StringComparison.OrdinalIgnoreCase) && !SupportsX86_64V3Fast())
+            return false;
         return state[2]==Launcher.Hash(exe) &&
             r.runtimeFiles.All(f=>File.Exists(Inside(Path.Combine(Launcher.Root,"bin"),f.target)));
     }
@@ -142,6 +146,81 @@ internal static class PortableBuild {
             if(!child.WaitForExit(15*60*1000)) { child.Kill();child.WaitForExit();throw new TimeoutException(name+" timed out. Your game and previous build are preserved. See "+logs); }
             child.WaitForExit();
             if(child.ExitCode!=0) throw new InvalidOperationException(name+" failed. Your game and previous build are preserved. See "+Path.Combine(logs,name+".log"));
+        }
+    }
+    const uint PF_AVX2_INSTRUCTIONS_AVAILABLE=40;
+    [DllImport("kernel32.dll")]
+    static extern bool IsProcessorFeaturePresent(uint processorFeature);
+    static readonly string[] X86_64V3Macros={
+        "__AVX__","__AVX2__","__BMI__","__BMI2__","__F16C__","__FMA__","__LZCNT__","__MOVBE__"
+    };
+    internal static bool SupportsX86_64V3Fast() {
+        if(String.Equals(Environment.GetEnvironmentVariable("DWG2_CPU_TIER"),"x86-64-v2",StringComparison.OrdinalIgnoreCase))
+            return false;
+        return IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE);
+    }
+    internal static bool HasX86_64V3Macros(string definesOutput) {
+        if(String.IsNullOrEmpty(definesOutput)) return false;
+        var defined=new HashSet<string>(StringComparer.Ordinal);
+        using(var reader=new StringReader(definesOutput)) {
+            string line;
+            while((line=reader.ReadLine())!=null) {
+                var parts=line.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+                if(parts.Length>=2 && parts[0]=="#define") defined.Add(parts[1]);
+            }
+        }
+        return X86_64V3Macros.All(m=>defined.Contains(m));
+    }
+    static bool ProbeCompilerX86_64V3(string compiler,string work) {
+        if(!SupportsX86_64V3Fast()) return false;
+        try {
+            string probe=Path.Combine(work,"cpu-probe.c");
+            File.WriteAllText(probe,"",new UTF8Encoding(false));
+            var info=new ProcessStartInfo(compiler,"-march=native -dM -E -x c "+Launcher.Quote(probe)) {
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=work,RedirectStandardOutput=true,RedirectStandardError=true
+            };
+            info.EnvironmentVariables["PATH"]=Path.GetDirectoryName(compiler)+";"+Path.Combine(Package,"runtime")+";"+Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"System32");
+            foreach(string key in new[]{"INCLUDE","LIB","LIBPATH","CPATH","CPLUS_INCLUDE_PATH","C_INCLUDE_PATH","CL","_CL_","LINK","_LINK_","COMPILER_PATH","GCC_EXEC_PREFIX","SDKROOT"}) info.EnvironmentVariables.Remove(key);
+            string temp=Path.Combine(work,"temp");Directory.CreateDirectory(temp);info.EnvironmentVariables["TEMP"]=temp;info.EnvironmentVariables["TMP"]=temp;
+            using(var child=new Process()) {
+                var stdout=new StringBuilder();
+                object gate=new object();child.StartInfo=info;
+                child.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null) lock(gate) stdout.AppendLine(e.Data);};
+                child.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){};
+                child.Start();child.BeginOutputReadLine();child.BeginErrorReadLine();
+                if(!child.WaitForExit(15000)) { try{child.Kill();}catch{} child.WaitForExit(); return false; }
+                child.WaitForExit();
+                return child.ExitCode==0 && HasX86_64V3Macros(stdout.ToString());
+            }
+        } catch {
+            return false;
+        }
+    }
+    internal static string[] EffectiveCompileFlags(string[] compile,bool supportsV3) {
+        if(compile==null) return new string[0];
+        if(supportsV3) {
+            bool hasV2=compile.Contains("-march=x86-64-v2",StringComparer.Ordinal);
+            bool hasV3=compile.Contains("-march=x86-64-v3",StringComparer.Ordinal);
+            if(!hasV2 && !hasV3) return compile.ToArray();
+            var list=new List<string>(compile.Length);
+            foreach(string flag in compile) {
+                if(flag=="-march=x86-64-v2") list.Add("-march=x86-64-v3");
+                else if(flag=="-msse4.1") continue;
+                else list.Add(flag);
+            }
+            return list.ToArray();
+        } else {
+            bool hasSse41=compile.Contains("-msse4.1",StringComparer.Ordinal);
+            var list=new List<string>(compile.Length+1);
+            foreach(string flag in compile) {
+                if(flag=="-march=x86-64-v3") {
+                    list.Add("-march=x86-64-v2");
+                    if(!hasSse41) { list.Add("-msse4.1"); hasSse41=true; }
+                } else {
+                    list.Add(flag);
+                }
+            }
+            return list.ToArray();
         }
     }
     internal static void Prepare(Action<string> report,SetupProgress progress=null) {
@@ -375,15 +454,18 @@ internal static class PortableBuild {
         if(progress!=null) progress.Report(0.08,"Checking cached game parts...");
         string[] sources=Directory.GetFiles(generated,"*.cpp");Array.Sort(sources,StringComparer.Ordinal);
         if(sources.Length<2)throw new InvalidDataException("The generator produced no complete game translation.");
+        bool useV3=ProbeCompilerX86_64V3(compiler,work);
+        string cpuTier=useV3?"x86-64-v3":"x86-64-v2";
+        var effectiveCompile=EffectiveCompileFlags(r.compile,useV3);
         string pch=Path.Combine(objects,"game.pch"),pchDependencies=Path.Combine(objects,"headers.d");
-        var common=r.compile.Select(x=>Expand(x,work)).Concat(new[]{"-ffile-prefix-map="+work+"=DWG2-local","-ffile-prefix-map="+Package+"=DWG2-preparation"}).ToArray();
+        var common=effectiveCompile.Select(x=>Expand(x,work)).Concat(new[]{"-ffile-prefix-map="+work+"=DWG2-local","-ffile-prefix-map="+Package+"=DWG2-preparation"}).ToArray();
         // Dependency scans are cheap; PCH binaries contain temporary paths and are
         // rebuilt only when a game unit actually needs compiling, never reused.
         Run("scan-headers",compiler,common.Concat(new[]{"-M","-MF",pchDependencies,"-MT","headers","-x","c++-header",Path.Combine(generated,"dwg2_pch.h")}),work,report);
         var pchDeps=cache.Dependencies(pchDependencies,null);cache.SharedDependencies(pchDeps);
         string compilerIdentity=LocalBuildCache.Key(r.files.Where(f=>f.path.StartsWith("toolchain/",StringComparison.Ordinal)||f.path=="runtime/libc++.dll"||f.path=="runtime/libunwind.dll"||f.path=="runtime/libwinpthread-1.dll").OrderBy(f=>f.path,StringComparer.Ordinal).Select(f=>f.path+":"+f.sha256).ToArray());
         string headerInventory=LocalBuildCache.Key(r.files.Where(f=>f.path.StartsWith("include/",StringComparison.Ordinal)||f.path.StartsWith("headers/",StringComparison.Ordinal)).Select(f=>f.path).OrderBy(x=>x,StringComparer.Ordinal).Concat(Directory.GetFiles(generated,"*.h").Select(Path.GetFileName).OrderBy(x=>x,StringComparer.Ordinal)).ToArray());
-        string context=LocalBuildCache.Key("compile-cache-v1",compilerIdentity,headerInventory,String.Join("\n",r.compile),"stable-prefix-map-v1",LocalBuildCache.DependencyKey(pchDeps));
+        string context=LocalBuildCache.Key("compile-cache-v1",compilerIdentity,headerInventory,String.Join("\n",effectiveCompile),"stable-prefix-map-v1",LocalBuildCache.DependencyKey(pchDeps));
         var outputs=new string[sources.Length];var keys=new string[sources.Length];var pending=new List<int>();int reused=0;
         var hitFlags=new bool[sources.Length];
         int workers=Math.Max(2,Math.Min(Environment.ProcessorCount,16));
@@ -392,7 +474,7 @@ internal static class PortableBuild {
             hitFlags[i]=cache.Reuse(keys[i],out outputs[i]);
         });
         for(int i=0;i<sources.Length;++i){if(hitFlags[i])++reused;else pending.Add(i);}
-        report("Build cache: reusing "+reused+" of "+sources.Length+" game parts; compiling "+pending.Count+".");
+        report("Build cache ("+cpuTier+"): reusing "+reused+" of "+sources.Length+" game parts; compiling "+pending.Count+".");
         if(pending.Count>0)Run("prepare-headers",compiler,common.Concat(new[]{"-x","c++-header",Path.Combine(generated,"dwg2_pch.h"),"-o",pch}),work,report);
         int completed=reused;
         Parallel.ForEach(pending,new ParallelOptions{MaxDegreeOfParallelism=workers},i=>{
@@ -402,7 +484,7 @@ internal static class PortableBuild {
             int finished=Interlocked.Increment(ref completed);if(progress!=null)progress.Report(0.18+0.75*finished/sources.Length,"Preparing changed game parts...");
         });
         if(progress!=null)progress.Report(0.94,"Linking updated game...");
-        var summary=new {format=1,generationReused=generationReused,reusedUnits=reused,compiledUnits=pending.Count,totalUnits=sources.Length,compileContext=context,rebuiltSources=pending.Select(i=>Path.GetFileName(sources[i])).ToArray()};
+        var summary=new {format=1,cpuTier=cpuTier,generationReused=generationReused,reusedUnits=reused,compiledUnits=pending.Count,totalUnits=sources.Length,compileContext=context,rebuiltSources=pending.Select(i=>Path.GetFileName(sources[i])).ToArray()};
         File.WriteAllText(Path.Combine(work,"build-cache-summary.json"),new JavaScriptSerializer().Serialize(summary));
         string cacheLogs=Path.Combine(Launcher.Root,"logs");Directory.CreateDirectory(cacheLogs);
         File.WriteAllText(Path.Combine(cacheLogs,"build-cache-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff")+".json"),new JavaScriptSerializer().Serialize(summary));
@@ -411,6 +493,8 @@ internal static class PortableBuild {
         if(progress!=null) progress.Report(0.97,"Installing your game executable...");
         foreach(var f in r.runtimeFiles) File.Copy(Inside(Package,f.source),Inside(staged,f.target));
         File.WriteAllLines(Path.Combine(staged,markerName),new[]{r.buildId,inputHash,Launcher.Hash(Path.Combine(staged,exeName))});
+        string archMarkerName=isJp?"portable-arch-jp.txt":"portable-arch.txt";
+        File.WriteAllLines(Path.Combine(staged,archMarkerName),new[]{cpuTier});
         InstallStagedBin(staged,Path.Combine(Launcher.Root,"bin"));
         if(progress!=null) progress.Report(0.99,"Removing temporary preparation files...");
         report("Game prepared. Retained private build cache for future incremental updates.");
